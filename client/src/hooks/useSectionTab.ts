@@ -16,7 +16,8 @@ export type TabId =
     | 'interest'
     | 'mealGoals'
     | 'accounts'
-    | 'trips';
+    | 'trips'
+    | 'profile';
 
 const STORAGE_KEY = 'dashboard-active-tab';
 
@@ -26,6 +27,7 @@ export const TAB_GROUPS: { label: string | null; tabs: TabId[] }[] = [
     { label: 'Health', tabs: ['health', 'healthCalendar', 'workouts', 'meals'] },
     { label: 'Planning', tabs: ['budgets', 'recurring', 'loans', 'interest', 'mealGoals'] },
     { label: 'Organize', tabs: ['accounts', 'trips'] },
+    { label: 'You', tabs: ['profile'] },
 ];
 
 const VALID_TABS: TabId[] = TAB_GROUPS.flatMap((group) => group.tabs);
@@ -65,6 +67,7 @@ export const TAB_LABELS: Record<TabId, string> = {
     mealGoals: 'Meal goals',
     accounts: 'Accounts',
     trips: 'Trips',
+    profile: 'Profile',
 };
 
 export const TAB_SUBTITLES: Record<TabId, string> = {
@@ -84,6 +87,7 @@ export const TAB_SUBTITLES: Record<TabId, string> = {
     mealGoals: 'Daily nutrition targets and body stats',
     accounts: 'Balances and activity for your accounts, cards and investments',
     trips: 'What each trip cost, in money and workdays',
+    profile: 'Your account and Telegram connection',
 };
 
 export function useSectionTab() {

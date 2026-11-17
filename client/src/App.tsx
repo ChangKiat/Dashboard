@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchHealth, getAuthMe, logoutAuth } from './api';
+import { fetchHealth, getAuthMe, logoutAuth, type AuthUser } from './api';
 import AppHeader from './components/AppHeader';
 import BudgetsSection from './components/BudgetsSection';
 import CalendarSection from './components/CalendarSection';
@@ -9,6 +9,7 @@ import HealthSection from './components/HealthSection';
 import CarServiceSection from './components/CarServiceSection';
 import LoginGate from './components/LoginGate';
 import MealsSection from './components/MealsSection';
+import ProfileSection from './components/ProfileSection';
 import SetupSection from './components/SetupSection';
 import Sidebar from './components/Sidebar';
 import TaxReliefSection from './components/TaxReliefSection';
@@ -34,22 +35,24 @@ export default function App() {
         [setActiveTab]
     );
     const [authChecked, setAuthChecked] = useState(false);
-    const [authenticated, setAuthenticated] = useState(false);
+    const [user, setUser] = useState<AuthUser | null>(null);
+    const authenticated = user !== null;
+    const dataAccess = user?.dataAccess === true;
     const [health, setHealth] = useState<{ ok: boolean; database: string; telegramUser: string } | null>(null);
 
     useEffect(() => {
         getAuthMe()
-            .then((me) => setAuthenticated(me.authenticated))
-            .catch(() => setAuthenticated(false))
+            .then((me) => setUser(me.authenticated ? (me.user ?? null) : null))
+            .catch(() => setUser(null))
             .finally(() => setAuthChecked(true));
     }, []);
 
     useEffect(() => {
-        if (!authenticated) return;
+        if (!dataAccess) return;
         fetchHealth()
             .then(setHealth)
             .catch(() => setHealth({ ok: false, database: 'unreachable', telegramUser: 'unreachable' }));
-    }, [authenticated]);
+    }, [dataAccess]);
 
     if (!authChecked) {
         return (
@@ -59,7 +62,7 @@ export default function App() {
         );
     }
 
-    if (!authenticated) {
+    if (!authenticated || !user) {
         return <LoginGate />;
     }
 
@@ -71,9 +74,25 @@ export default function App() {
         try {
             await logoutAuth();
         } finally {
-            setAuthenticated(false);
+            setUser(null);
             setHealth(null);
         }
+    }
+
+    // Signed up, but the data is not split per user yet (server hasDataAccess): profile only.
+    if (!dataAccess) {
+        return (
+            <div className="app profile-only">
+                <div className="banner warning">
+                    Your account is set up. The dashboard itself is not open to new accounts yet, but you
+                    can connect Telegram now so you are ready when it is.
+                </div>
+                <ProfileSection user={user} onUserChange={setUser} />
+                <button type="button" className="btn-secondary" onClick={onLogout}>
+                    Sign out
+                </button>
+            </div>
+        );
     }
 
     return (
@@ -114,6 +133,9 @@ export default function App() {
                                 {activeTab === 'mealGoals' && <SetupSection view="mealGoals" />}
                                 {activeTab === 'accounts' && <SetupSection view="accounts" />}
                                 {activeTab === 'trips' && <TripsSection />}
+                                {activeTab === 'profile' && (
+                                    <ProfileSection user={user} onUserChange={setUser} />
+                                )}
                             </main>
                         </div>
                     </div>

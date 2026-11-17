@@ -5,13 +5,13 @@ import {
     createSessionToken,
     exchangeGoogleCode,
     getGoogleAuthUrl,
-    isAllowedEmail,
-    isAuthenticated,
+    getSessionUser,
     OAUTH_STATE_COOKIE,
     oauthStateCookieOptions,
     SESSION_COOKIE,
     sessionCookieOptions,
 } from '../auth';
+import { findOrCreateUser, hasDataAccess, type User } from '../users';
 
 const router = Router();
 
@@ -20,8 +20,18 @@ function failSignIn(res: Response, reason: 'config' | 'expired' | 'cancelled' | 
     res.redirect(`/?auth_error=${reason}`);
 }
 
-router.get('/me', (req, res) => {
-    res.json({ authenticated: isAuthenticated(req) });
+/** What the browser may know about the signed-in account. */
+export function userView(user: User) {
+    return {
+        email: user.email,
+        telegramUserId: user.telegramUserId,
+        dataAccess: hasDataAccess(user),
+    };
+}
+
+router.get('/me', async (req, res) => {
+    const user = await getSessionUser(req);
+    res.json(user ? { authenticated: true, user: userView(user) } : { authenticated: false });
 });
 
 /** The login button's link: sends the browser to Google's account picker. */
@@ -52,11 +62,13 @@ router.get('/google/callback', async (req, res) => {
     }
     try {
         const { email, verified } = await exchangeGoogleCode(code);
-        if (!verified || !isAllowedEmail(email)) {
-            console.warn(`Google sign-in refused for ${email}`);
+        if (!verified) {
+            console.warn(`Google sign-in refused for unverified email ${email}`);
             failSignIn(res, 'denied');
             return;
         }
+        // Signing in is signing up: the first sign-in creates the account.
+        await findOrCreateUser(email);
         res.cookie(SESSION_COOKIE, createSessionToken(email), sessionCookieOptions());
         res.redirect('/');
     } catch (err) {

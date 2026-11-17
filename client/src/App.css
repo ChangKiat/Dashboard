@@ -5828,3 +5828,52 @@ div.payment-account-card-main:hover {
   color: var(--warn);
   font-weight: 600;
 }
+
+/* Profile page */
+.profile-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.profile-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.profile-fields dt {
+  color: var(--text-muted);
+}
+
+.profile-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-link-code p {
+  margin: 0 0 8px;
+}
+
+.profile-link-code code {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius);
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+/* A signed-in account without data access sees only its profile. */
+.profile-only {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 32px;
+}

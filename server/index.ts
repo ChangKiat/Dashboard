@@ -9,8 +9,9 @@ import cors from 'cors';
 import express from 'express';
 import { loadExpenseCategories } from '../agent/config/expenseCategories';
 import { loadPaymentAccounts } from '../agent/config/paymentMethods';
-import { requireAuth } from './auth';
+import { requireAuth, requireDataAccess } from './auth';
 import authRouter from './routes/auth';
+import profileRouter from './routes/profile';
 import expensesRouter from './routes/expenses';
 import incomesRouter from './routes/incomes';
 import paymentAccountsRouter from './routes/paymentAccounts';
@@ -49,17 +50,18 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/auth', authRouter);
-app.use('/api/expenses', requireAuth, expensesRouter);
-app.use('/api/incomes', requireAuth, incomesRouter);
-app.use('/api/payment-accounts', requireAuth, paymentAccountsRouter);
-app.use('/api/investments', requireAuth, investmentsRouter);
-app.use('/api/interest-schedules', requireAuth, interestSchedulesRouter);
-app.use('/api/workouts', requireAuth, workoutsRouter);
-app.use('/api/nutrition', requireAuth, nutritionRouter);
-app.use('/api/sync-status', requireAuth, syncRouter);
-app.use('/api/trips', requireAuth, tripsRouter);
-app.use('/api/car-service', requireAuth, carServiceRouter);
-app.use('/api/tax-relief', requireAuth, taxReliefRouter);
+app.use('/api/profile', requireAuth, profileRouter);
+app.use('/api/expenses', requireAuth, requireDataAccess, expensesRouter);
+app.use('/api/incomes', requireAuth, requireDataAccess, incomesRouter);
+app.use('/api/payment-accounts', requireAuth, requireDataAccess, paymentAccountsRouter);
+app.use('/api/investments', requireAuth, requireDataAccess, investmentsRouter);
+app.use('/api/interest-schedules', requireAuth, requireDataAccess, interestSchedulesRouter);
+app.use('/api/workouts', requireAuth, requireDataAccess, workoutsRouter);
+app.use('/api/nutrition', requireAuth, requireDataAccess, nutritionRouter);
+app.use('/api/sync-status', requireAuth, requireDataAccess, syncRouter);
+app.use('/api/trips', requireAuth, requireDataAccess, tripsRouter);
+app.use('/api/car-service', requireAuth, requireDataAccess, carServiceRouter);
+app.use('/api/tax-relief', requireAuth, requireDataAccess, taxReliefRouter);
 // Bearer SCHEDULER_SECRET instead of the session cookie: called by a cron service, not the browser.
 app.use('/api/scheduler', schedulerRouter);
 

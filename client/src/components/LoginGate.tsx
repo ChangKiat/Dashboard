@@ -5,7 +5,7 @@ const AUTH_ERRORS: Record<string, string> = {
     config: 'Google sign-in is not set up on the server yet.',
     expired: 'That sign-in took too long or was opened in another tab. Try again.',
     cancelled: 'Sign-in was cancelled.',
-    denied: 'That Google account is not allowed to open this dashboard.',
+    denied: 'Google has not verified that account’s email address, so it cannot be used here.',
     failed: 'Google sign-in failed. Try again.',
 };
 
@@ -29,7 +29,7 @@ export default function LoginGate() {
         <div className="app login-gate">
             <div className="login-card">
                 <h1>Personal Dashboard</h1>
-                <p className="subtitle">Sign in with your Google account</p>
+                <p className="subtitle">Sign in or sign up with your Google account</p>
                 {error && <div className="banner warning login-error">{error}</div>}
                 <a className="btn-primary login-google" href="/api/auth/google">
                     Sign in with Google

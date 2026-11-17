@@ -16,6 +16,7 @@ import {
     ReceiptIcon,
     RepeatIcon,
     TargetIcon,
+    UserIcon,
     UtensilsIcon,
     WalletIcon,
 } from './icons';
@@ -37,6 +38,7 @@ const TAB_ICONS: Record<TabId, ReactNode> = {
     mealGoals: <TargetIcon />,
     accounts: <CardIcon />,
     trips: <PlaneIcon />,
+    profile: <UserIcon />,
 };
 
 interface Props {

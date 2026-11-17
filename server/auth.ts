@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { getUserByEmail, hasDataAccess, type User } from './users';
 
 export const SESSION_COOKIE = 'dashboard_session';
 export const OAUTH_STATE_COOKIE = 'dashboard_oauth_state';
@@ -32,24 +33,7 @@ function googleConfig(): GoogleConfig {
     if (!clientId || !clientSecret || !redirectUri) {
         throw new Error('GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI must be set');
     }
-    if (allowedEmails().size === 0) {
-        throw new Error('AUTH_ALLOWED_EMAILS must list at least one email');
-    }
     return { clientId, clientSecret, redirectUri };
-}
-
-/** AUTH_ALLOWED_EMAILS: comma-separated Google accounts that may sign in. Empty means nobody. */
-function allowedEmails(): Set<string> {
-    return new Set(
-        (process.env.AUTH_ALLOWED_EMAILS ?? '')
-            .split(',')
-            .map((email) => email.trim().toLowerCase())
-            .filter(Boolean)
-    );
-}
-
-export function isAllowedEmail(email: string): boolean {
-    return allowedEmails().has(email.toLowerCase());
 }
 
 export function createOAuthState(): string {
@@ -119,7 +103,7 @@ export function createSessionToken(email: string): string {
     return `${payload}.${sign(payload)}`;
 }
 
-/** The signed-in email, or null. A session ends early once its email leaves AUTH_ALLOWED_EMAILS. */
+/** The signed-in email, or null. Whether that email still has an account is checked by getSessionUser. */
 export function getSessionEmail(token: string | undefined): string | null {
     if (!token) return null;
     const [emailPart, exp, sig] = token.split('.');
@@ -129,7 +113,7 @@ export function getSessionEmail(token: string | undefined): string | null {
     const b = Buffer.from(sign(`${emailPart}.${exp}`));
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
     const email = Buffer.from(emailPart, 'base64url').toString('utf8');
-    return isAllowedEmail(email) ? email : null;
+    return email;
 }
 
 function cookieOptions(maxAge: number, path = '/') {
@@ -156,14 +140,32 @@ export function oauthStateCookieOptions(maxAge = OAUTH_STATE_MAX_AGE_MS) {
     return cookieOptions(maxAge, '/api/auth');
 }
 
-export function isAuthenticated(req: Request): boolean {
-    return getSessionEmail(req.cookies?.[SESSION_COOKIE]) !== null;
+/** The signed-in account, or null when there is no valid session or its account is gone. */
+export async function getSessionUser(req: Request, opts: { fresh?: boolean } = {}): Promise<User | null> {
+    const email = getSessionEmail(req.cookies?.[SESSION_COOKIE]);
+    return email ? getUserByEmail(email, opts) : null;
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
-    if (isAuthenticated(req)) {
+/** The account requireAuth put on the response. Only call behind requireAuth. */
+export function currentUser(res: Response): User {
+    return res.locals.user as User;
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const user = await getSessionUser(req);
+    if (!user) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+    }
+    res.locals.user = user;
+    next();
+}
+
+/** After requireAuth, on every route that serves dashboard data (see hasDataAccess). */
+export function requireDataAccess(_req: Request, res: Response, next: NextFunction): void {
+    if (hasDataAccess(currentUser(res))) {
         next();
         return;
     }
-    res.status(401).json({ error: 'Unauthorized' });
+    res.status(403).json({ error: 'This account cannot open the dashboard data yet' });
 }

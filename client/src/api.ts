@@ -534,8 +534,29 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     return res.json();
 }
 
+export interface AuthUser {
+    email: string;
+    /** Null until the user connects Telegram from the profile page. */
+    telegramUserId: number | null;
+    /** False for accounts that can sign in but cannot open the dashboard data yet. */
+    dataAccess: boolean;
+}
+
 export function getAuthMe() {
-    return fetchJson<{ authenticated: boolean }>('/api/auth/me');
+    return fetchJson<{ authenticated: boolean; user?: AuthUser }>('/api/auth/me');
+}
+
+export function fetchProfile() {
+    return fetchJson<{ user: AuthUser }>('/api/profile');
+}
+
+/** A one-time code to send to the bot as `/link <code>`. */
+export function createTelegramLinkCode() {
+    return fetchJson<{ code: string; expiresAt: string }>('/api/profile/telegram-link-code', { method: 'POST' });
+}
+
+export function disconnectTelegram() {
+    return fetchJson<{ ok: true }>('/api/profile/telegram', { method: 'DELETE' });
 }
 
 export function logoutAuth() {
