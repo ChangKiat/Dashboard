@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { requireDb } from '../db/client';
-import { expenses, fixedExpenses, investmentEvents } from '../db/schema';
+import { expenses, fixedExpenses, incomes, investmentEvents } from '../db/schema';
 import { getExpenseCategories, resolveCategory } from '../config/expenseCategories';
 import {
     displayPaymentMethod,
@@ -9,7 +9,13 @@ import {
     resolvePaymentMethod,
     setPaymentAccountsCache,
 } from '../config/paymentMethods';
-import { getReimbursementsByExpenseIds, getUnlinkedIncomeTotal, deleteIncomesByExpenseId, getTransferFeesForSpendingSummary } from './incomeService';
+import {
+    deleteIncomesByExpenseId,
+    getReimbursementsByExpenseIds,
+    sumReimbursementsByExpenseId,
+    sumTransferFeesForSpendingSummary,
+    sumUnlinkedIncome,
+} from './incomeService';
 import { isMonthlyExpenseDue, isIntervalDue, lastDayOfMonth } from './fixedSchedule';
 import type { PaymentAccount } from './paymentAccountService';
 import {
@@ -411,17 +417,19 @@ export async function getSpendingSummary(
     paymentMethod?: string
 ) {
     const db = requireDb();
-    const rows = await db.select().from(expenses);
+    const [rows, incomeRows] = await Promise.all([
+        db.select().from(expenses),
+        db.select().from(incomes),
+    ]);
     const budgetPeriod = resolveBudgetPeriod(startDate, endDate);
 
     const effectiveStart = startDate ?? budgetPeriod.periodStart;
     const effectiveEnd = endDate ?? budgetPeriod.periodEnd;
     const resolvedFilterCategory = category ? resolveCategory(category) : undefined;
 
-    const expenseIds = rows.map((r) => r.id);
     const reimbursedByExpenseId = addFundRepaymentsToExchanges(
         rows,
-        await getReimbursementsByExpenseIds(expenseIds)
+        sumReimbursementsByExpenseId(incomeRows)
     );
 
     let totalGross = 0;
@@ -471,7 +479,8 @@ export async function getSpendingSummary(
     }
 
     // Account-transfer fees count as Bank charges spending, over the same period as the rows above.
-    const transferFeeSummary = await getTransferFeesForSpendingSummary(
+    const transferFeeSummary = sumTransferFeesForSpendingSummary(
+        incomeRows,
         effectiveStart,
         effectiveEnd,
         {
@@ -498,7 +507,7 @@ export async function getSpendingSummary(
         }
     }
 
-    const totalIncome = await getUnlinkedIncomeTotal(effectiveStart, effectiveEnd);
+    const totalIncome = sumUnlinkedIncome(incomeRows, effectiveStart, effectiveEnd);
 
     const budgetStatus = budgetPeriod.singleMonth
         ? getExpenseCategories().map(({ category: cat, monthlyBudget }) => {
@@ -887,13 +896,14 @@ export async function deleteExpense(id: number): Promise<boolean> {
 
 export async function getActiveFixedExpenses() {
     const db = requireDb();
-    const rows = await db
-        .select()
-        .from(fixedExpenses)
-        .where(eq(fixedExpenses.active, true));
-
-    const pending = await db.select({ id: expenses.id, bill: expenses.recurringId, date: expenses.date }).from(expenses)
-        .where(and(isNotNull(expenses.recurringId), eq(expenses.chargeConfirmed, false))).orderBy(expenses.date);
+    const [rows, pending] = await Promise.all([
+        db.select().from(fixedExpenses).where(eq(fixedExpenses.active, true)),
+        db
+            .select({ id: expenses.id, bill: expenses.recurringId, date: expenses.date })
+            .from(expenses)
+            .where(and(isNotNull(expenses.recurringId), eq(expenses.chargeConfirmed, false)))
+            .orderBy(expenses.date),
+    ]);
     return rows.map((row) => ({
         id: row.id,
         billingPrice: row.billingPrice,

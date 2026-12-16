@@ -425,18 +425,11 @@ export async function resolveReplyRecord(
     return parsed;
 }
 
-export async function getReimbursementsByExpenseIds(
-    expenseIds: number[]
-): Promise<Map<number, number>> {
+type IncomeRow = typeof incomes.$inferSelect;
+
+/** Total reimbursed per linked expense; account transfers do not count. */
+export function sumReimbursementsByExpenseId(rows: IncomeRow[]): Map<number, number> {
     const map = new Map<number, number>();
-    if (expenseIds.length === 0) return map;
-
-    const db = requireDb();
-    const rows = await db
-        .select()
-        .from(incomes)
-        .where(inArray(incomes.expenseId, expenseIds));
-
     for (const row of rows) {
         if (row.expenseId == null) continue;
         if (isAccountTransferCategory(row.category)) continue;
@@ -444,6 +437,19 @@ export async function getReimbursementsByExpenseIds(
         map.set(row.expenseId, (map.get(row.expenseId) || 0) + amount);
     }
     return map;
+}
+
+export async function getReimbursementsByExpenseIds(
+    expenseIds: number[]
+): Promise<Map<number, number>> {
+    if (expenseIds.length === 0) return new Map();
+
+    const db = requireDb();
+    const rows = await db
+        .select()
+        .from(incomes)
+        .where(inArray(incomes.expenseId, expenseIds));
+    return sumReimbursementsByExpenseId(rows);
 }
 
 export async function listIncomes(startDate: string, endDate: string) {
@@ -688,10 +694,7 @@ export async function deleteInvestmentFundingTransfer(expenseId: number): Promis
     }
 }
 
-export async function getUnlinkedIncomeTotal(startDate: string, endDate: string): Promise<number> {
-    const db = requireDb();
-    const rows = await db.select().from(incomes);
-
+export function sumUnlinkedIncome(rows: IncomeRow[], startDate: string, endDate: string): number {
     let total = 0;
     for (const row of rows) {
         if (row.expenseId != null) continue;
@@ -702,7 +705,8 @@ export async function getUnlinkedIncomeTotal(startDate: string, endDate: string)
     return total;
 }
 
-export async function getTransferFeesForSpendingSummary(
+export function sumTransferFeesForSpendingSummary(
+    rows: IncomeRow[],
     startDate: string,
     endDate: string,
     filters?: {
@@ -710,7 +714,7 @@ export async function getTransferFeesForSpendingSummary(
         description?: string;
         paymentMethod?: string;
     }
-): Promise<{ total: number; breakdown: Record<string, number>; byPaymentMethod: Record<string, number> }> {
+): { total: number; breakdown: Record<string, number>; byPaymentMethod: Record<string, number> } {
     // The budget row may be stored as 'Bank Charges' (Telegram title-cases new budgets), so bucket
     // fees under the canonical budget category, the same way expense rows are bucketed.
     const feeCategory = resolveCategory(TRANSFER_FEE_EXPENSE_CATEGORY);
@@ -719,8 +723,6 @@ export async function getTransferFeesForSpendingSummary(
         return { total: 0, breakdown: {}, byPaymentMethod: {} };
     }
 
-    const db = requireDb();
-    const rows = await db.select().from(incomes);
     let total = 0;
     const breakdown: Record<string, number> = {};
     const byPaymentMethod: Record<string, number> = {};

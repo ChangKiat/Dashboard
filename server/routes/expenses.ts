@@ -353,8 +353,11 @@ router.get('/overview', async (req, res) => {
             loadExpenseCategories(),
             getSalaryAfterTax(getTelegramUserId()),
         ]);
-        const summary = await getSpendingSummary(undefined, undefined, start, end);
-        const fixedRows = await getActiveFixedExpenses();
+        // After loadExpenseCategories: both of these resolve category names from the cache it refreshes.
+        const [summary, fixedRows] = await Promise.all([
+            getSpendingSummary(undefined, undefined, start, end),
+            getActiveFixedExpenses(),
+        ]);
 
         const variable = categories.map(({ category, monthlyBudget }) => {
             const spending = summary.breakdown[category] ?? 0;
