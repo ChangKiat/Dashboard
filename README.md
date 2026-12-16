@@ -72,7 +72,7 @@ To turn it on:
 2. On the deployed server only, set `SCHEDULER_ENABLED=1`, `SCHEDULER_SECRET` (`openssl rand -hex 32`) and `TELEGRAM_BOT_TOKEN` (the same token as the AI Agent).
 3. If the host sleeps when idle (Render free plan), have something wake it at 9:05 and 21:35. Waking it is enough: the server runs the due jobs as soon as it starts, so a plain `GET /api/health` will do, and the cron service never needs `SCHEDULER_SECRET`.
    - **Use [cron-job.org](https://cron-job.org)** (free, runs on the minute). Create a cron job with the URL `https://<your-app>.onrender.com/api/health`, a custom schedule of `5,35 9,21,22 * * *` and the time zone Asia/Kuala_Lumpur. That covers 9:05 and 21:35 with retries; the extra pings never run a day twice. If cron-job.org reports a timeout, that's fine: Render takes about 30 seconds to wake, longer than cron-job.org waits, and the request still wakes it.
-   - **Keep GitHub Actions as a backup only.** With the repository secrets `DASHBOARD_URL` and `SCHEDULER_SECRET`, [.github/workflows/daily-jobs.yml](.github/workflows/daily-jobs.yml) calls `POST /api/scheduler/run` at 9:05, 10:35, 14:05, 21:35 and 22:35. GitHub starts scheduled runs late, often by hours (on 2026-10-27 the 9:05 run started around 14:00), and a check-in ping that lands after midnight skips that evening.
+   - The GitHub Actions Daily jobs workflow can be run manually with the repository secrets `DASHBOARD_URL` and `SCHEDULER_SECRET`.
 4. Check that `GET /api/health` shows `"scheduler": "on"`.
 
 ## API endpoints
