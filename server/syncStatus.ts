@@ -44,7 +44,7 @@ export async function getExpensesSyncFingerprint(month: string): Promise<string>
         db
             .select({ count: count(), maxId: max(interestSchedules.id) })
             .from(interestSchedules)
-            .where(eq(interestSchedules.active, true)),
+            .where(and(ownedBy(interestSchedules), eq(interestSchedules.active, true))),
         db
             .select({ salaryAfterTax: userSettings.salaryAfterTax })
             .from(userSettings)
