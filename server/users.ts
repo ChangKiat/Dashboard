@@ -12,17 +12,19 @@ const USER_CACHE_TTL_MS = 30 * 1000;
 
 const userCache = new Map<string, { user: User; at: number }>();
 
-/**
- * AUTH_ALLOWED_EMAILS, comma-separated. Anyone may sign up now, so this no longer gates sign-in:
- * it names the Google accounts of the original owner, who is given TELEGRAM_USER_ID on first sign-in.
- */
-function ownerEmails(): Set<string> {
+/** The emails in a comma-separated env variable. */
+function emailList(name: string): Set<string> {
     return new Set(
-        (process.env.AUTH_ALLOWED_EMAILS ?? '')
+        (process.env[name] ?? '')
             .split(',')
             .map((email) => email.trim().toLowerCase())
             .filter(Boolean)
     );
+}
+
+/** AUTH_ALLOWED_EMAILS: the owner's Google accounts. The first to sign in is given TELEGRAM_USER_ID. */
+function ownerEmails(): Set<string> {
+    return emailList('AUTH_ALLOWED_EMAILS');
 }
 
 /** TELEGRAM_USER_ID: the person who runs this server. */
@@ -32,13 +34,13 @@ export function ownerTelegramUserId(): number | null {
 }
 
 /**
- * Whether this account may read and write the dashboard's data.
- * The data routes still serve the single TELEGRAM_USER_ID data set, so until every table is
- * scoped per user only the account linked to that Telegram ID gets in. Everyone else can sign
- * up and connect Telegram, and nothing more.
+ * Whether this account may use the dashboard: the owner, and everyone in DATA_ACCESS_EMAILS, each
+ * with their own data. Decided by the Google email alone, so Telegram stays optional. Anyone else
+ * can sign up but only sees their profile.
  */
 export function hasDataAccess(user: User): boolean {
-    return user.telegramUserId !== null && user.telegramUserId === ownerTelegramUserId();
+    const email = user.email.toLowerCase();
+    return ownerEmails().has(email) || emailList('DATA_ACCESS_EMAILS').has(email);
 }
 
 /** The account for a session email, or null. Cached briefly; pass `fresh` to see a link made by the bot at once. */
@@ -60,6 +62,13 @@ export async function getUserByEmail(email: string, opts: { fresh?: boolean } = 
 export async function listDataUserIds(): Promise<number[]> {
     const rows = await requireDb().select().from(users).orderBy(users.id);
     return rows.filter(hasDataAccess).map((user) => user.id);
+}
+
+/** Whether anyone in AUTH_ALLOWED_EMAILS has an account. False with an owner signed up means a wrong list. */
+export async function ownerAccountExists(): Promise<boolean> {
+    const rows = await requireDb().select({ email: users.email }).from(users);
+    const owners = ownerEmails();
+    return rows.some((row) => owners.has(row.email.toLowerCase()));
 }
 
 /** The account linked to TELEGRAM_USER_ID. */

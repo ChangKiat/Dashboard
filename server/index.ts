@@ -77,7 +77,7 @@ if (existsSync(clientDist)) {
 // Checks that the database answers and has the users table before taking requests.
 findOwnerUser()
     .then((owner) => {
-        if (!owner) console.warn('No account is linked to TELEGRAM_USER_ID yet: sign in with an AUTH_ALLOWED_EMAILS account.');
+        if (!owner) console.warn('No account is linked to TELEGRAM_USER_ID, so the bot does not know its owner. The Dashboard works without it.');
         const server = app.listen(PORT, () => {
             console.log(`Dashboard API running at http://localhost:${PORT}`);
             startScheduler();

@@ -69,8 +69,11 @@ async function findReportChat(): Promise<number | null> {
 /** Sends a report to the current user, and only to them; never throws. Resolves false when nothing was sent. */
 export async function sendTelegramReport(
     message: string,
-    /** `retried`: the caller tries again later, so a failed chat lookup needs no alert. */
-    options: { markdown?: boolean; retried?: boolean } = { markdown: true }
+    /**
+     * `retried`: the caller tries again later, so a failed chat lookup needs no alert.
+     * `problem`: something was not logged, so the operator is told when the person has no Telegram.
+     */
+    options: { markdown?: boolean; retried?: boolean; problem?: boolean } = { markdown: true }
 ): Promise<boolean> {
     let chatId: number | null;
     try {
@@ -86,6 +89,11 @@ export async function sendTelegramReport(
     }
     if (chatId === null) {
         console.warn(`Report for account #${currentUserId()} not sent: no TELEGRAM_BOT_TOKEN or no Telegram connected`);
+        // Without the content, which is personal.
+        if (options.problem) await sendOperatorAlert(
+            `⚠️ Some daily bills or interest of account #${currentUserId()} could not be logged, and it has no ` +
+                `Telegram connected to be told. The details are in its scheduled job runs.`
+        );
         return false;
     }
     return deliver(chatId, message, options.markdown ?? false);

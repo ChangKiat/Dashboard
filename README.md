@@ -16,15 +16,20 @@ For a fuller product/architecture summary, see [docs/PROJECT_OVERVIEW.md](docs/P
   ```
 3. Fill in `.env`:
   - `DATABASE_URL` — copy from your AI Agent `.env`
-  - `TELEGRAM_USER_ID` — your Telegram user ID (`ctx.from.id` from the bot)
+  - `TELEGRAM_USER_ID` — optional: your Telegram user ID (`ctx.from.id` from the bot), for the bot and for reports
   - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `AUTH_ALLOWED_EMAILS` — Google sign-in (below)
   - `AUTH_SESSION_SECRET` — long random string (cookie signing)
 
 ## Google sign-in
 
-Anyone who gets past Google can create an account, but only the account linked to `TELEGRAM_USER_ID` can open the data. Everyone else sees just their profile page. `AUTH_ALLOWED_EMAILS` only decides which email gets that link automatically on its first sign-in, and only the first listed one to sign in gets it.
+Anyone who gets past Google can create an account, but only two lists of Google emails (comma-separated) open the dashboard. Everyone else sees just their profile page.
 
-Sessions last 14 days. Removing an email from `AUTH_ALLOWED_EMAILS` does **not** revoke access. To revoke it, remove the email from the list and then disconnect Telegram on the profile page, or clear `telegram_user_id` on its `users` row. Changing `AUTH_SESSION_SECRET` signs everyone out.
+- `AUTH_ALLOWED_EMAILS`: the owner. The first listed one to sign in is also linked to `TELEGRAM_USER_ID`.
+- `DATA_ACCESS_EMAILS`: other people, each with their own separate data. They start with preset budgets and payment accounts.
+
+Telegram is optional: connecting it on the profile page adds the bot's reports, and disconnecting it does not close the dashboard. The bot itself still answers only the owner.
+
+Sessions last 14 days. To give or take away access, change the list and restart the server; the person's data stays. Changing `AUTH_SESSION_SECRET` signs everyone out.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), pick a project (the one with the bot's Calendar service account works) and open **Google Auth Platform** (search for it; **APIs & Services → OAuth consent screen** opens it too). If it isn't set up yet, click **Get started**, enter an app name and your email, and pick **External** for the audience. A personal Gmail account can only pick External.
 2. **Branding**: the **App name** is what Google's sign-in page shows ("to continue to …"), so name it something like Personal Dashboard.

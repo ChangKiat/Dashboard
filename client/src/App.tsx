@@ -72,9 +72,7 @@ export default function App() {
         return <LoginGate />;
     }
 
-    const configWarning =
-        health &&
-        (!health.ok || health.telegramUser.includes('missing'));
+    const configWarning = health && !health.ok;
 
     async function onLogout() {
         try {
@@ -85,13 +83,13 @@ export default function App() {
         }
     }
 
-    // Signed up, but the data is not split per user yet (server hasDataAccess): profile only.
+    // Signed up, but not on the server's list of people who may use the dashboard (server hasDataAccess): profile only.
     if (!dataAccess) {
         return (
             <div className="app profile-only">
                 <div className="banner warning">
-                    Your account is set up. The dashboard itself is not open to new accounts yet, but you
-                    can connect Telegram now so you are ready when it is.
+                    Your account is set up, but it does not have access to the dashboard yet. Ask the
+                    person who runs it to add {user.email}, then reload this page.
                 </div>
                 <ProfileSection user={user} onUserChange={setUser} />
                 <button type="button" className="btn-secondary" onClick={onLogout}>
@@ -118,7 +116,6 @@ export default function App() {
                             {configWarning && (
                                 <div className="banner warning">
                                     API config issue: {health?.database}
-                                    {health?.telegramUser.includes('missing') && ' · Set TELEGRAM_USER_ID in .env'}
                                 </div>
                             )}
 

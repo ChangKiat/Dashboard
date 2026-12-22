@@ -74,7 +74,7 @@ export default function ProfileSection({ user, onUserChange }: Props) {
                 <dt>Google account</dt>
                 <dd>{user.email}</dd>
                 <dt>Telegram</dt>
-                <dd>{linked ? `Connected (ID ${user.telegramUserId})` : 'Not connected'}</dd>
+                <dd>{linked ? `Connected (ID ${user.telegramUserId})` : 'Not connected (optional)'}</dd>
             </dl>
 
             {error && <p className="error">{error}</p>}
@@ -93,8 +93,8 @@ export default function ProfileSection({ user, onUserChange }: Props) {
             {!linked && !link && (
                 <>
                     <p className="muted">
-                        Connect the Telegram account you use with the bot, so what you log there shows up
-                        here.
+                        Optional: the dashboard works without Telegram. Connect it to get your daily
+                        reports there. Logging through the bot is not open to every account yet.
                     </p>
                     <button type="button" className="btn-primary" onClick={onConnect} disabled={busy}>
                         {busy ? 'Getting a code…' : 'Connect Telegram'}
@@ -113,7 +113,7 @@ export default function ProfileSection({ user, onUserChange }: Props) {
             <ConfirmDialog
                 open={confirmDisconnect}
                 title="Disconnect Telegram?"
-                message="Until you connect again, the bot will not recognise you, your dashboard data will not open, and daily bills and interest will not be logged. Nothing you logged is deleted."
+                message="Until you connect again, the bot will not recognise you and you will get no reports in Telegram. The dashboard, your data and your daily bills and interest keep working."
                 confirmLabel="Disconnect"
                 onConfirm={onDisconnect}
                 onCancel={() => setConfirmDisconnect(false)}

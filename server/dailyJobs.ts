@@ -26,7 +26,7 @@ import { getInstrumentById } from '../agent/services/investmentPortfolioService'
 import { applyLoanPayment, type AppliedLoanPayment } from '../agent/services/loanService';
 import { runNightlyCheckIn } from './nightlyCheckIn';
 import { sendOperatorAlert, sendTelegramReport } from './telegramNotify';
-import { listDataUserIds } from './users';
+import { listDataUserIds, ownerAccountExists } from './users';
 import { ensureFinanceCaches } from './financeCaches';
 
 /**
@@ -400,7 +400,7 @@ async function runFixedBills(date: string, today: string): Promise<string> {
     if (notApplied) {
         msg += `\n\n⚠️ *Not applied* (nothing saved for these, log them by hand once fixed):${notApplied}`;
     }
-    await sendTelegramReport(msg);
+    await sendTelegramReport(msg, { markdown: true, problem: Boolean(notApplied) });
     return msg;
 }
 
@@ -431,7 +431,7 @@ async function runInterest(date: string, today: string): Promise<string> {
         ? `💰 *Interest accrued:* Good morning! I just logged the scheduled interest for ${day}:${loggedList}`
         : `💰 *Interest accrued:* Good morning! None of the scheduled interest for ${day} could be logged.`;
     if (notApplied) msg += `\n\n⚠️ *Not accrued:*${notApplied}`;
-    await sendTelegramReport(msg);
+    await sendTelegramReport(msg, { markdown: true, problem: Boolean(notApplied) });
     return msg;
 }
 
@@ -550,7 +550,8 @@ async function runJobDay(job: DailyJob, date: string, today: string, attempt: nu
                     ? 'I will try again in about 30 minutes.'
                     : 'I will not try again: log them by hand.';
             await sendTelegramReport(
-                `${job.failureText(dayLabel(date, today))}\n${escapeMarkdown(errorText(error))}\n${next}`
+                `${job.failureText(dayLabel(date, today))}\n${escapeMarkdown(errorText(error))}\n${next}`,
+                { markdown: true, problem: attempt >= MAX_ATTEMPTS }
             );
         }
         return { job: job.name, date, status: 'failed' };
@@ -624,8 +625,11 @@ async function runDueJobsForEveryone(triggeredBy: string): Promise<JobRunResult[
     try {
         const userIds = await listDataUserIds();
         if (userIds.length === 0) {
-            await reportJobsPaused('Your Dashboard account is not connected to Telegram. Connect it again in your profile.');
+            await reportJobsPaused('No account may use the Dashboard. Check AUTH_ALLOWED_EMAILS on the server.');
             return [];
+        }
+        if (!(await ownerAccountExists())) {
+            await reportJobsPaused('No account matches AUTH_ALLOWED_EMAILS, so the owner has no access and only other people\'s jobs run.');
         }
         return await runDueJobsForUsers(userIds, triggeredBy);
     } catch (error) {

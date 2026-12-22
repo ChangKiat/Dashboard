@@ -239,7 +239,7 @@ export default function BudgetsSection() {
                         })}
                     </ul>
                     <p className="budgets-card-note">
-                        These limits are shared with the Telegram bot, which picks up a change within a minute.
+                        If you log through the Telegram bot, it uses these limits too and picks up a change within a minute.
                     </p>
                 </div>
             </div>
