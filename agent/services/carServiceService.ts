@@ -1,5 +1,6 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { requireDb } from '../db/client';
+import { currentUserId, ownedBy } from '../db/owner';
 import { carServiceItems, carServiceVisits } from '../db/schema';
 
 export const CAR_SERVICE_CATEGORIES = ['Material', 'Lubricants', 'Labour', 'Other'] as const;
@@ -171,12 +172,12 @@ function mapItem(row: typeof carServiceItems.$inferSelect): CarServiceItem {
 
 export async function getCarServiceOverview(): Promise<CarServiceOverview> {
     const db = requireDb();
-    const visitRows = await db.select().from(carServiceVisits).orderBy(asc(carServiceVisits.date), asc(carServiceVisits.id));
+    const visitRows = await db.select().from(carServiceVisits).where(ownedBy(carServiceVisits)).orderBy(asc(carServiceVisits.date), asc(carServiceVisits.id));
     const visitIds = visitRows.map((v) => v.id);
     const itemRows =
         visitIds.length === 0
             ? []
-            : await db.select().from(carServiceItems).where(inArray(carServiceItems.visitId, visitIds));
+            : await db.select().from(carServiceItems).where(and(ownedBy(carServiceItems), inArray(carServiceItems.visitId, visitIds)));
 
     const itemsByVisit = new Map<number, CarServiceItem[]>();
     for (const row of itemRows) {
@@ -280,13 +281,14 @@ function itemValues(visitId: number, item: VisitItemInput) {
 export async function createVisit(fields: VisitChanges & { date: string }): Promise<CarServiceVisit> {
     const id = await requireDb().transaction(async (tx) => {
         const [visit] = await tx.insert(carServiceVisits).values({
+            userId: currentUserId(),
             visitType: fields.visitType,
             date: fields.date,
             odometerKm: fields.odometerKm,
             notes: fields.notes?.trim() || null,
         }).returning();
         if (fields.items?.length) {
-            await tx.insert(carServiceItems).values(fields.items.map((item) => itemValues(visit.id, item)));
+            await tx.insert(carServiceItems).values(fields.items.map((item) => ({ userId: currentUserId(), ...itemValues(visit.id, item) })));
         }
         return visit.id;
     });
@@ -301,7 +303,7 @@ export class StaleVisitItemError extends Error {}
 
 export async function updateVisit(id: number, fields: VisitChanges): Promise<CarServiceVisit | null> {
     const found = await requireDb().transaction(async (tx) => {
-        const [visit] = await tx.select().from(carServiceVisits).where(eq(carServiceVisits.id, id)).for('update');
+        const [visit] = await tx.select().from(carServiceVisits).where(and(ownedBy(carServiceVisits), eq(carServiceVisits.id, id))).for('update');
         if (!visit) return false;
         const odometerKm = fields.odometerKm === undefined ? visit.odometerKm : fields.odometerKm;
         if ((fields.visitType ?? visit.visitType) === 'Normal service' && odometerKm == null) {
@@ -309,21 +311,21 @@ export async function updateVisit(id: number, fields: VisitChanges): Promise<Car
         }
         const { items, ...metadata } = fields;
         if (Object.keys(metadata).length) {
-            await tx.update(carServiceVisits).set(metadata).where(eq(carServiceVisits.id, id));
+            await tx.update(carServiceVisits).set(metadata).where(and(ownedBy(carServiceVisits), eq(carServiceVisits.id, id)));
         }
         if (items) {
-            const existing = await tx.select().from(carServiceItems).where(eq(carServiceItems.visitId, id));
+            const existing = await tx.select().from(carServiceItems).where(and(ownedBy(carServiceItems), eq(carServiceItems.visitId, id)));
             const remaining = new Set(existing.map((item) => item.id));
             for (const item of items) {
                 const values = itemValues(id, item);
                 if (item.id === undefined) {
-                    await tx.insert(carServiceItems).values(values);
+                    await tx.insert(carServiceItems).values({ userId: currentUserId(), ...values });
                 } else {
                     if (!remaining.delete(item.id)) throw new StaleVisitItemError('This item has changed. Reload the visit and try again.');
-                    await tx.update(carServiceItems).set(values).where(eq(carServiceItems.id, item.id));
+                    await tx.update(carServiceItems).set(values).where(and(ownedBy(carServiceItems), eq(carServiceItems.id, item.id)));
                 }
             }
-            if (remaining.size) await tx.delete(carServiceItems).where(inArray(carServiceItems.id, [...remaining]));
+            if (remaining.size) await tx.delete(carServiceItems).where(and(ownedBy(carServiceItems), inArray(carServiceItems.id, [...remaining])));
         }
         return true;
     });
@@ -333,7 +335,7 @@ export async function updateVisit(id: number, fields: VisitChanges): Promise<Car
 
 export async function deleteVisit(id: number): Promise<boolean> {
     const db = requireDb();
-    const deleted = await db.delete(carServiceVisits).where(eq(carServiceVisits.id, id)).returning();
+    const deleted = await db.delete(carServiceVisits).where(and(ownedBy(carServiceVisits), eq(carServiceVisits.id, id))).returning();
     return deleted.length > 0;
 }
 
@@ -344,7 +346,7 @@ export async function upsertVisitItem(fields: {
     amount: number;
 }): Promise<CarServiceItem | null> {
     const db = requireDb();
-    const visit = await db.select().from(carServiceVisits).where(eq(carServiceVisits.id, fields.visitId)).limit(1);
+    const visit = await db.select().from(carServiceVisits).where(and(ownedBy(carServiceVisits), eq(carServiceVisits.id, fields.visitId))).limit(1);
     if (!visit[0]) return null;
 
     const category = resolveCategory(fields.category);
@@ -352,7 +354,7 @@ export async function upsertVisitItem(fields: {
     const existing = await db
         .select()
         .from(carServiceItems)
-        .where(eq(carServiceItems.visitId, fields.visitId));
+        .where(and(ownedBy(carServiceItems), eq(carServiceItems.visitId, fields.visitId)));
 
     const match = existing.find(
         (row) => resolveCategory(row.category) === category && row.description === description
@@ -360,7 +362,7 @@ export async function upsertVisitItem(fields: {
 
     if (fields.amount <= 0) {
         if (match) {
-            await db.delete(carServiceItems).where(eq(carServiceItems.id, match.id));
+            await db.delete(carServiceItems).where(and(ownedBy(carServiceItems), eq(carServiceItems.id, match.id)));
         }
         return null;
     }
@@ -369,7 +371,7 @@ export async function upsertVisitItem(fields: {
         const [row] = await db
             .update(carServiceItems)
             .set({ amount: fields.amount.toFixed(2), category })
-            .where(eq(carServiceItems.id, match.id))
+            .where(and(ownedBy(carServiceItems), eq(carServiceItems.id, match.id)))
             .returning();
         return mapItem(row);
     }
@@ -377,6 +379,7 @@ export async function upsertVisitItem(fields: {
     const [row] = await db
         .insert(carServiceItems)
         .values({
+            userId: currentUserId(),
             visitId: fields.visitId,
             category,
             description,
@@ -388,6 +391,6 @@ export async function upsertVisitItem(fields: {
 
 export async function deleteItem(id: number): Promise<boolean> {
     const db = requireDb();
-    const deleted = await db.delete(carServiceItems).where(eq(carServiceItems.id, id)).returning();
+    const deleted = await db.delete(carServiceItems).where(and(ownedBy(carServiceItems), eq(carServiceItems.id, id))).returning();
     return deleted.length > 0;
 }

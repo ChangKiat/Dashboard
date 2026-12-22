@@ -26,14 +26,12 @@ import {
     isValidDate,
     parseIdParam,
 } from '../validation';
-import { getTelegramUserId } from '../telegramUser';
 
 const router = Router();
 
 router.get('/settings', async (_req, res) => {
     try {
-        const userId = getTelegramUserId();
-        const settings = await getOrCreateUserSettings(userId);
+        const settings = await getOrCreateUserSettings();
         res.json({
             dailyCalorieTarget: settings.dailyCalorieTarget,
             dailyProteinTargetG: settings.dailyProteinTargetG,
@@ -52,7 +50,6 @@ router.get('/settings', async (_req, res) => {
 
 router.patch('/settings', async (req, res) => {
     try {
-        const userId = getTelegramUserId();
         const body = req.body as {
             dailyCalorieTarget?: number;
             dailyProteinTargetG?: number;
@@ -64,7 +61,7 @@ router.patch('/settings', async (req, res) => {
             sex?: 'male' | 'female' | null;
         };
 
-        const targets: Parameters<typeof updateNutritionTargets>[1] = {};
+        const targets: Parameters<typeof updateNutritionTargets>[0] = {};
 
         if (body.dailyCalorieTarget !== undefined) {
             if (!isPositiveNumber(body.dailyCalorieTarget)) {
@@ -128,11 +125,11 @@ router.patch('/settings', async (req, res) => {
             return;
         }
 
-        await updateNutritionTargets(userId, targets);
+        await updateNutritionTargets(targets);
         if (body.bodyWeightKg != null && isPositiveNumber(body.bodyWeightKg)) {
-            await upsertBodyWeightLog(userId, todayInKL(), body.bodyWeightKg);
+            await upsertBodyWeightLog(todayInKL(), body.bodyWeightKg);
         }
-        const settings = await getOrCreateUserSettings(userId);
+        const settings = await getOrCreateUserSettings();
         res.json({
             ok: true,
             dailyCalorieTarget: settings.dailyCalorieTarget,
@@ -156,8 +153,7 @@ router.get('/daily', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const summary = await getNutritionSummary(userId, start, end);
+        const summary = await getNutritionSummary(start, end);
 
         const series = enumerateDates(start, end).map((date) => {
             const day = summary.byDate[date];
@@ -221,8 +217,7 @@ router.get('/meals', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const entries = await getMealHistory(userId, start, end);
+        const entries = await getMealHistory(start, end);
         res.json({ start, end, entries });
     } catch (err) {
         console.error('GET /api/nutrition/meals', err);
@@ -250,11 +245,9 @@ router.post('/meals', async (req, res) => {
             return res.status(400).json({ error: 'Invalid calories' });
         }
 
-        const userId = getTelegramUserId();
         const mealType =
             body.mealType != null && body.mealType !== '' ? String(body.mealType) : undefined;
         await logMeal(
-            userId,
             body.date,
             body.description.trim(),
             body.proteinG,
@@ -329,8 +322,7 @@ router.patch('/meals/:id', async (req, res) => {
             return res.status(400).json({ error: 'No fields to update' });
         }
 
-        const userId = getTelegramUserId();
-        const ok = await updateMeal(id, userId, fields);
+        const ok = await updateMeal(id, fields);
         if (!ok) return res.status(404).json({ error: 'Meal not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -344,8 +336,7 @@ router.delete('/meals/:id', async (req, res) => {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
 
-        const userId = getTelegramUserId();
-        const ok = await deleteMeal(id, userId);
+        const ok = await deleteMeal(id);
         if (!ok) return res.status(404).json({ error: 'Meal not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -360,10 +351,9 @@ router.get('/body-weight', async (req, res) => {
             (req.query.start as string | undefined) ?? (req.query.from as string | undefined),
             (req.query.end as string | undefined) ?? (req.query.to as string | undefined)
         );
-        const userId = getTelegramUserId();
         const [entries, recent] = await Promise.all([
-            listBodyWeightLogs(userId, start, end),
-            getRecentBodyWeightLogs(userId, 2),
+            listBodyWeightLogs(start, end),
+            getRecentBodyWeightLogs(2),
         ]);
         res.json({
             start,
@@ -387,8 +377,7 @@ router.put('/body-weight', async (req, res) => {
         if (!isPositiveNumber(body.weightKg)) {
             return res.status(400).json({ error: 'weightKg must be a positive number' });
         }
-        const userId = getTelegramUserId();
-        const entry = await upsertBodyWeightLog(userId, body.date, body.weightKg);
+        const entry = await upsertBodyWeightLog(body.date, body.weightKg);
         res.json({ ok: true, entry });
     } catch (err) {
         console.error('PUT /api/nutrition/body-weight', err);
@@ -401,8 +390,7 @@ router.delete('/body-weight/:id', async (req, res) => {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
 
-        const userId = getTelegramUserId();
-        const ok = await deleteBodyWeightLog(id, userId);
+        const ok = await deleteBodyWeightLog(id);
         if (!ok) return res.status(404).json({ error: 'Body weight log not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -417,8 +405,7 @@ router.get('/daily-activity', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const entries = await listDailyActivityLogs(userId, start, end);
+        const entries = await listDailyActivityLogs(start, end);
         res.json({ start, end, entries });
     } catch (err) {
         console.error('GET /api/nutrition/daily-activity', err);
@@ -435,8 +422,7 @@ router.put('/daily-activity', async (req, res) => {
         if (typeof body.steps !== 'number' || body.steps < 0 || !Number.isFinite(body.steps)) {
             return res.status(400).json({ error: 'steps must be a non-negative number' });
         }
-        const userId = getTelegramUserId();
-        const entry = await upsertDailyActivityLog(userId, body.date, Math.round(body.steps));
+        const entry = await upsertDailyActivityLog(body.date, Math.round(body.steps));
         res.json({ ok: true, entry });
     } catch (err) {
         console.error('PUT /api/nutrition/daily-activity', err);
@@ -449,8 +435,7 @@ router.delete('/daily-activity/:id', async (req, res) => {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
 
-        const userId = getTelegramUserId();
-        const ok = await deleteDailyActivityLog(id, userId);
+        const ok = await deleteDailyActivityLog(id);
         if (!ok) return res.status(404).json({ error: 'Daily activity log not found' });
         res.json({ ok: true });
     } catch (err) {

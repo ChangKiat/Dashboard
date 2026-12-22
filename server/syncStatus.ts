@@ -12,7 +12,6 @@ import {
     workouts,
 } from '../agent/db/schema';
 import { parseMonth } from './dateUtils';
-import { getTelegramUserId } from './telegramUser';
 
 export type SyncScope = 'expenses' | 'health';
 
@@ -26,7 +25,6 @@ export async function getExpensesSyncFingerprint(month: string): Promise<string>
     const incomeDateRange = and(ownedBy(incomes), gte(incomes.date, start), lte(incomes.date, end));
 
     const db = requireDb();
-    const userId = getTelegramUserId();
 
     const [expRow, incRow, fixRow, intRow, settings] = await Promise.all([
         db
@@ -48,7 +46,7 @@ export async function getExpensesSyncFingerprint(month: string): Promise<string>
         db
             .select({ salaryAfterTax: userSettings.salaryAfterTax })
             .from(userSettings)
-            .where(eq(userSettings.telegramUserId, userId))
+            .where(ownedBy(userSettings))
             .limit(1),
     ]);
 
@@ -62,20 +60,19 @@ export async function getExpensesSyncFingerprint(month: string): Promise<string>
 
 export async function getHealthSyncFingerprint(month: string): Promise<string> {
     const { start, end } = parseMonth(month);
-    const userId = getTelegramUserId();
 
     const workoutRange = and(
-        eq(workouts.telegramUserId, userId),
+        ownedBy(workouts),
         gte(workouts.date, start),
         lte(workouts.date, end)
     );
     const mealRange = and(
-        eq(meals.telegramUserId, userId),
+        ownedBy(meals),
         gte(meals.date, start),
         lte(meals.date, end)
     );
     const weightRange = and(
-        eq(bodyWeightLogs.telegramUserId, userId),
+        ownedBy(bodyWeightLogs),
         gte(bodyWeightLogs.date, start),
         lte(bodyWeightLogs.date, end)
     );
@@ -104,7 +101,7 @@ export async function getHealthSyncFingerprint(month: string): Promise<string> {
                 bodyWeightKg: userSettings.bodyWeightKg,
             })
             .from(userSettings)
-            .where(eq(userSettings.telegramUserId, userId))
+            .where(ownedBy(userSettings))
             .limit(1),
     ]);
 

@@ -22,7 +22,6 @@ import {
     isValidDate,
     parseIdParam,
 } from '../validation';
-import { getTelegramUserId } from '../telegramUser';
 
 const router = Router();
 
@@ -52,8 +51,7 @@ router.get('/daily', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const history = await getWorkoutHistory(userId, start, end);
+        const history = await getWorkoutHistory(start, end);
         const grouped = groupWorkoutsByDate(history);
 
         const loadByDate = new Map<string, number>();
@@ -98,8 +96,7 @@ router.get('/exercises', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const history = await getWorkoutHistory(userId, start, end);
+        const history = await getWorkoutHistory(start, end);
         const { top, weightTrend } = countExercises(history);
 
         const uniqueExercises = new Set(history.map((w) => w.exercise)).size;
@@ -122,8 +119,7 @@ router.get('/exercises', async (req, res) => {
 
 router.get('/prs', async (_req, res) => {
     try {
-        const userId = getTelegramUserId();
-        const history = await getWorkoutHistory(userId);
+        const history = await getWorkoutHistory();
         const { prs, heaviest } = computePersonalRecords(history);
 
         res.json({ prs, heaviest });
@@ -139,8 +135,7 @@ router.get('/history', async (req, res) => {
             req.query.start as string | undefined,
             req.query.end as string | undefined
         );
-        const userId = getTelegramUserId();
-        const history = await getWorkoutHistory(userId, start, end);
+        const history = await getWorkoutHistory(start, end);
 
         res.json({ start, end, entries: formatWorkoutEntries(history) });
     } catch (err) {
@@ -192,7 +187,6 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'Invalid progressive weights (use e.g. 10/20/30)' });
         }
 
-        const userId = getTelegramUserId();
 
         let sessionId: string | null | undefined;
         let sessionLabel: string | null | undefined;
@@ -222,7 +216,6 @@ router.post('/', async (req, res) => {
                 : (body.weightKg ?? undefined);
 
         await logWorkout(
-            userId,
             body.date,
             body.exercise.trim(),
             sets,
@@ -250,8 +243,7 @@ router.delete('/session/:sessionId', async (req, res) => {
         if (!sessionId || typeof sessionId !== 'string' || !sessionId.trim()) {
             return res.status(400).json({ error: 'Invalid session id' });
         }
-        const userId = getTelegramUserId();
-        const deleted = await deleteWorkoutsBySessionId(sessionId.trim(), userId);
+        const deleted = await deleteWorkoutsBySessionId(sessionId.trim());
         if (deleted === 0) return res.status(404).json({ error: 'Session not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -374,8 +366,7 @@ router.patch('/:id', async (req, res) => {
             return res.status(400).json({ error: 'No fields to update' });
         }
 
-        const userId = getTelegramUserId();
-        const ok = await updateWorkout(id, userId, fields);
+        const ok = await updateWorkout(id, fields);
         if (!ok) return res.status(404).json({ error: 'Workout not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -389,8 +380,7 @@ router.delete('/:id', async (req, res) => {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
 
-        const userId = getTelegramUserId();
-        const ok = await deleteWorkout(id, userId);
+        const ok = await deleteWorkout(id);
         if (!ok) return res.status(404).json({ error: 'Workout not found' });
         res.json({ ok: true });
     } catch (err) {

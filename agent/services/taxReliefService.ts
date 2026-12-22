@@ -1,5 +1,6 @@
-import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { requireDb } from '../db/client';
+import { currentUserId, ownedBy } from '../db/owner';
 import { taxReliefClaims, taxReliefReceipts } from '../db/schema';
 
 export type TaxReliefGroup = 'Lifestyle & medical' | 'Insurance & contributions' | 'Family' | 'Individual' | 'Other';
@@ -166,7 +167,7 @@ export async function getTaxReliefOverview(year: number): Promise<TaxReliefOverv
     const claimRows = await db
         .select()
         .from(taxReliefClaims)
-        .where(eq(taxReliefClaims.year, year))
+        .where(and(ownedBy(taxReliefClaims), eq(taxReliefClaims.year, year)))
         .orderBy(desc(taxReliefClaims.date), desc(taxReliefClaims.id));
 
     const claimIds = claimRows.map((c) => c.id);
@@ -176,7 +177,7 @@ export async function getTaxReliefOverview(year: number): Promise<TaxReliefOverv
             : await db
                   .select(receiptMetaColumns)
                   .from(taxReliefReceipts)
-                  .where(inArray(taxReliefReceipts.claimId, claimIds))
+                  .where(and(ownedBy(taxReliefReceipts), inArray(taxReliefReceipts.claimId, claimIds)))
                   .orderBy(asc(taxReliefReceipts.id));
 
     const receiptsByClaim = new Map<number, TaxReliefReceipt[]>();
@@ -212,7 +213,7 @@ export async function getTaxReliefOverview(year: number): Promise<TaxReliefOverv
 
     const yearRows = await db
         .selectDistinct({ year: taxReliefClaims.year })
-        .from(taxReliefClaims)
+        .from(taxReliefClaims).where(ownedBy(taxReliefClaims))
         .orderBy(desc(taxReliefClaims.year));
     const years = [...new Set([year, ...yearRows.map((r) => r.year)])].sort((a, b) => b - a);
 
@@ -248,6 +249,7 @@ export async function createClaim(fields: ClaimFields): Promise<number> {
     const [row] = await db
         .insert(taxReliefClaims)
         .values({
+            userId: currentUserId(),
             year: yearOfDate(fields.date),
             date: fields.date,
             category: resolveCategory(fields.category),
@@ -275,14 +277,14 @@ export async function updateClaim(id: number, fields: Partial<ClaimFields>): Pro
         const existing = await db
             .select({ id: taxReliefClaims.id })
             .from(taxReliefClaims)
-            .where(eq(taxReliefClaims.id, id));
+            .where(and(ownedBy(taxReliefClaims), eq(taxReliefClaims.id, id)));
         return existing.length > 0;
     }
 
     const updated = await db
         .update(taxReliefClaims)
         .set(set)
-        .where(eq(taxReliefClaims.id, id))
+        .where(and(ownedBy(taxReliefClaims), eq(taxReliefClaims.id, id)))
         .returning({ id: taxReliefClaims.id });
     return updated.length > 0;
 }
@@ -291,7 +293,7 @@ export async function deleteClaim(id: number): Promise<boolean> {
     const db = requireDb();
     const deleted = await db
         .delete(taxReliefClaims)
-        .where(eq(taxReliefClaims.id, id))
+        .where(and(ownedBy(taxReliefClaims), eq(taxReliefClaims.id, id)))
         .returning({ id: taxReliefClaims.id });
     return deleted.length > 0;
 }
@@ -306,12 +308,13 @@ export async function addReceipt(fields: {
     const claim = await db
         .select({ id: taxReliefClaims.id })
         .from(taxReliefClaims)
-        .where(eq(taxReliefClaims.id, fields.claimId));
+        .where(and(ownedBy(taxReliefClaims), eq(taxReliefClaims.id, fields.claimId)));
     if (!claim[0]) return null;
 
     const [row] = await db
         .insert(taxReliefReceipts)
         .values({
+            userId: currentUserId(),
             claimId: fields.claimId,
             fileName: fields.fileName,
             mimeType: fields.mimeType,
@@ -333,7 +336,7 @@ export async function getReceiptFile(
             data: taxReliefReceipts.data,
         })
         .from(taxReliefReceipts)
-        .where(eq(taxReliefReceipts.id, id));
+        .where(and(ownedBy(taxReliefReceipts), eq(taxReliefReceipts.id, id)));
     return row ?? null;
 }
 
@@ -341,7 +344,7 @@ export async function deleteReceipt(id: number): Promise<boolean> {
     const db = requireDb();
     const deleted = await db
         .delete(taxReliefReceipts)
-        .where(eq(taxReliefReceipts.id, id))
+        .where(and(ownedBy(taxReliefReceipts), eq(taxReliefReceipts.id, id)))
         .returning({ id: taxReliefReceipts.id });
     return deleted.length > 0;
 }

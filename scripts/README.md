@@ -6,4 +6,4 @@ Database migrations do not live here. The bot and the Dashboard share one databa
 
 Only personal data stays in this folder:
 
-- `seed-car-service-visits.sql`: optional seed of past car service visits for the Car tab. Run it once, after `AI Agent/scripts/migrate-car-service.sql`. A re-run skips visits that already exist.
+- `seed-car-service-visits.sql`: optional seed of past car service visits for the Car tab. Run it once, after `AI Agent/scripts/migrate-data-ownership.sql`, and first name the account it is for (see the top of the file). A re-run skips visits that already exist.

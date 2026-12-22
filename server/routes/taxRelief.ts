@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import { and, asc, eq } from 'drizzle-orm';
 import { requireDb } from '../../agent/db/client';
+import { currentUserId, ownedBy } from '../../agent/db/owner';
 import { taxReliefDocuments } from '../../agent/db/schema';
 import type { Request } from 'express';
 import { getSessionEmail, SESSION_COOKIE } from '../auth';
@@ -19,10 +20,9 @@ import {
 import { isNonEmptyString, isPositiveNumber, isValidDate, parseIdParam } from '../validation';
 
 const router = Router();
-const documents = taxReliefDocuments;
-const documentMeta = { id: documents.id, kind: documents.kind, fileName: documents.fileName };
+const documentMeta = { id: taxReliefDocuments.id, kind: taxReliefDocuments.kind, fileName: taxReliefDocuments.fileName };
 
-/** The signed-in Google email that owns these documents. requireAuth runs first, so a session is always there. */
+/** The signed-in Google email, kept with each document for reference: user_id says whose it is. requireAuth runs first, so a session is always there. */
 function sessionEmail(req: Request): string {
     const email = getSessionEmail(req.cookies?.[SESSION_COOKIE]);
     if (!email) throw new Error('Tax relief documents need a signed-in session');
@@ -35,9 +35,9 @@ router.get('/documents/:year', async (req, res) => {
         return res.status(400).json({ error: 'Invalid assessment year' });
     }
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(await requireDb().select(documentMeta).from(documents)
-        .where(and(eq(documents.ownerEmail, sessionEmail(req)), eq(documents.year, year)))
-        .orderBy(asc(documents.id)));
+    res.json(await requireDb().select(documentMeta).from(taxReliefDocuments)
+        .where(and(ownedBy(taxReliefDocuments), eq(taxReliefDocuments.year, year)))
+        .orderBy(asc(taxReliefDocuments.id)));
 });
 
 router.post('/documents/:year/:kind', express.raw({ type: 'application/pdf', limit: MAX_RECEIPT_BYTES }), async (req, res) => {
@@ -55,8 +55,8 @@ router.post('/documents/:year/:kind', express.raw({ type: 'application/pdf', lim
     } catch {
         return res.status(400).json({ error: 'Invalid file name' });
     }
-    const [document] = await requireDb().insert(documents)
-        .values({ ownerEmail: sessionEmail(req), year, kind, fileName, data: req.body })
+    const [document] = await requireDb().insert(taxReliefDocuments)
+        .values({ userId: currentUserId(), ownerEmail: sessionEmail(req), year, kind, fileName, data: req.body })
         .returning(documentMeta);
     res.status(201).json(document);
 });
@@ -67,9 +67,9 @@ router.get('/documents/:year/:id', async (req, res) => {
     if (!id || !Number.isInteger(year) || year < 2000 || year > 2100) {
         return res.status(400).json({ error: 'Invalid document or assessment year' });
     }
-    const [file] = await requireDb().select({ fileName: documents.fileName, data: documents.data })
-        .from(documents)
-        .where(and(eq(documents.ownerEmail, sessionEmail(req)), eq(documents.id, id), eq(documents.year, year)));
+    const [file] = await requireDb().select({ fileName: taxReliefDocuments.fileName, data: taxReliefDocuments.data })
+        .from(taxReliefDocuments)
+        .where(and(ownedBy(taxReliefDocuments), eq(taxReliefDocuments.id, id), eq(taxReliefDocuments.year, year)));
     if (!file) return res.status(404).json({ error: 'Document not found' });
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -82,9 +82,9 @@ router.delete('/documents/:year/:id', async (req, res) => {
     if (!id || !Number.isInteger(year) || year < 2000 || year > 2100) {
         return res.status(400).json({ error: 'Invalid document or assessment year' });
     }
-    const [deleted] = await requireDb().delete(documents)
-        .where(and(eq(documents.ownerEmail, sessionEmail(req)), eq(documents.id, id), eq(documents.year, year)))
-        .returning({ id: documents.id });
+    const [deleted] = await requireDb().delete(taxReliefDocuments)
+        .where(and(ownedBy(taxReliefDocuments), eq(taxReliefDocuments.id, id), eq(taxReliefDocuments.year, year)))
+        .returning({ id: taxReliefDocuments.id });
     if (!deleted) return res.status(404).json({ error: 'Document not found' });
     res.json({ ok: true });
 });

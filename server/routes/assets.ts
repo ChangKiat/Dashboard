@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { requireDb } from '../../agent/db/client';
+import { currentUserId, ownedBy } from '../../agent/db/owner';
 import { assets } from '../../agent/db/schema';
 import { isNonEmptyString, isNonNegativeNumber, isValidDate, parseIdParam } from '../validation';
 
@@ -54,7 +55,7 @@ function imageType(data: Buffer): 'image/png' | 'image/webp' | null {
 
 router.get('/', async (_req, res) => {
     try {
-        const rows = await requireDb().select(columns).from(assets)
+        const rows = await requireDb().select(columns).from(assets).where(ownedBy(assets))
             .orderBy(asc(assets.purchaseDate), asc(assets.id));
         res.json(rows.map((row) => ({
             ...row,
@@ -71,7 +72,7 @@ router.post('/', async (req, res) => {
     try {
         const fields = parseFields(req.body ?? {});
         if (typeof fields === 'string') return res.status(400).json({ error: fields });
-        const [row] = await requireDb().insert(assets).values(fields).returning({ id: assets.id });
+        const [row] = await requireDb().insert(assets).values({ ...fields, userId: currentUserId() }).returning({ id: assets.id });
         res.status(201).json(row);
     } catch (err) {
         console.error('POST /api/assets', err);
@@ -85,7 +86,7 @@ router.put('/:id', async (req, res) => {
         if (!id) return res.status(400).json({ error: 'Invalid id' });
         const fields = parseFields(req.body ?? {});
         if (typeof fields === 'string') return res.status(400).json({ error: fields });
-        const [row] = await requireDb().update(assets).set(fields).where(eq(assets.id, id))
+        const [row] = await requireDb().update(assets).set(fields).where(and(ownedBy(assets), eq(assets.id, id)))
             .returning({ id: assets.id });
         if (!row) return res.status(404).json({ error: 'Asset not found' });
         res.json(row);
@@ -99,7 +100,7 @@ router.delete('/:id', async (req, res) => {
     try {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
-        const [row] = await requireDb().delete(assets).where(eq(assets.id, id)).returning({ id: assets.id });
+        const [row] = await requireDb().delete(assets).where(and(ownedBy(assets), eq(assets.id, id))).returning({ id: assets.id });
         if (!row) return res.status(404).json({ error: 'Asset not found' });
         res.json({ ok: true });
     } catch (err) {
@@ -117,7 +118,7 @@ router.put('/:id/image', express.raw({ type: () => true, limit: MAX_IMAGE_BYTES 
         if (!mime) return res.status(400).json({ error: 'Picture must be a PNG or WebP image' });
         const [row] = await requireDb().update(assets)
             .set({ image: body as Buffer, imageMime: mime, imageVersion: sql`${assets.imageVersion} + 1` })
-            .where(eq(assets.id, id))
+            .where(and(ownedBy(assets), eq(assets.id, id)))
             .returning({ id: assets.id });
         if (!row) return res.status(404).json({ error: 'Asset not found' });
         res.json({ ok: true });
@@ -132,7 +133,7 @@ router.get('/:id/image', async (req, res) => {
         const id = parseIdParam(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid id' });
         const [file] = await requireDb().select({ data: assets.image, mime: assets.imageMime })
-            .from(assets).where(eq(assets.id, id));
+            .from(assets).where(and(ownedBy(assets), eq(assets.id, id)));
         if (!file?.data || !file.mime) return res.status(404).json({ error: 'Picture not found' });
         res.setHeader('Content-Type', file.mime);
         // Not stored by the browser, so pictures are gone from it after signing out.

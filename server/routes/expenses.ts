@@ -41,7 +41,6 @@ import {
 import { loadExpenseCategories, resolveCategory, upsertBudget } from '../../agent/config/expenseCategories';
 import { resolvePaymentMethod } from '../../agent/config/paymentMethods';
 import { getSalaryAfterTax } from '../../agent/services/financeSettings';
-import { getTelegramUserId } from '../telegramUser';
 import {
     isDayOfMonth,
     isNonEmptyString,
@@ -352,7 +351,7 @@ router.get('/overview', async (req, res) => {
         );
         const [categories, salaryAfterTax] = await Promise.all([
             loadExpenseCategories(),
-            getSalaryAfterTax(getTelegramUserId()),
+            getSalaryAfterTax(),
         ]);
         // After loadExpenseCategories: both of these resolve category names from the cache it refreshes.
         const [summary, fixedRows] = await Promise.all([

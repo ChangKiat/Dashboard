@@ -5,7 +5,6 @@ import { getWorkoutHistory, groupWorkoutsBySession } from '../agent/services/gym
 import { caloriesFromSteps, getTodayMacroProgress } from '../agent/services/nutritionService';
 import { parseMonth } from './dateUtils';
 import { isTelegramConfigured, sendTelegramReport } from './telegramNotify';
-import { getTelegramUserId } from './telegramUser';
 
 /**
  * The 9:30pm check-in: today's meals against the macro targets, spending (with any category
@@ -117,18 +116,17 @@ export function formatNightlyCheckIn(day: CheckInDay): string | null {
 }
 
 async function loadCheckInDay(date: string): Promise<CheckInDay> {
-    const userId = getTelegramUserId();
     const month = parseMonth(date.slice(0, 7));
     // One query at a time, not Promise.all: the Supabase session pooler has 15 client slots for the
     // Dashboard, the bot and any local dev server together, and six at once ran out of them
     // (EMAXCONNSESSION). One at a time reuses a connection the server already holds.
     // Categories first: getSpendingSummary groups rows by the category list loaded here.
     const categories = await loadExpenseCategories();
-    const nutrition = await getTodayMacroProgress(userId, date);
+    const nutrition = await getTodayMacroProgress(date);
     const today = await getSpendingSummary(undefined, undefined, date, date);
     const thisMonth = await getSpendingSummary(undefined, undefined, month.start, month.end);
-    const exercises = await getWorkoutHistory(userId, date, date);
-    const activity = await listDailyActivityLogs(userId, date, date);
+    const exercises = await getWorkoutHistory(date, date);
+    const activity = await listDailyActivityLogs(date, date);
 
     const { sessions, standalone } = groupWorkoutsBySession(exercises);
     const workouts = [
