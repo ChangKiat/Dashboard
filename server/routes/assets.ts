@@ -25,7 +25,7 @@ const columns = {
 const isValue = (value: unknown): value is number => isNonNegativeNumber(value) && value <= MAX_VALUE;
 
 /** The columns to write, or an error message. */
-function parseFields(body: Record<string, unknown>): Omit<typeof assets.$inferInsert, 'id' | 'image' | 'imageMime' | 'imageVersion' | 'createdAt'> | string {
+function parseFields(body: Record<string, unknown>): Omit<typeof assets.$inferInsert, 'id' | 'userId' | 'image' | 'imageMime' | 'imageVersion' | 'createdAt'> | string {
     const { name, category, status, purchaseDate, purchaseValue, currentValue, notes } = body;
     if (!isNonEmptyString(name)) return 'Enter a name';
     if (!isNonEmptyString(category)) return 'Choose a category';
