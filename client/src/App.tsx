@@ -1,6 +1,6 @@
 import SchedulerSection from './components/SchedulerSection';
 import { useCallback, useEffect, useState } from 'react';
-import { fetchHealth, getAuthMe, logoutAuth, type AuthUser } from './api';
+import { fetchHealth, getAuthMe, logoutAuth, setPageAccount, type AuthUser } from './api';
 import AppHeader from './components/AppHeader';
 import AssetsSection from './components/AssetsSection';
 import BudgetsSection from './components/BudgetsSection';
@@ -44,7 +44,11 @@ export default function App() {
 
     useEffect(() => {
         getAuthMe()
-            .then((me) => setUser(me.authenticated ? (me.user ?? null) : null))
+            .then((me) => {
+                const signedIn = me.authenticated ? (me.user ?? null) : null;
+                setPageAccount(signedIn?.email ?? null);
+                setUser(signedIn);
+            })
             .catch(() => setUser(null))
             .finally(() => setAuthChecked(true));
     }, []);
@@ -76,8 +80,8 @@ export default function App() {
         try {
             await logoutAuth();
         } finally {
-            setUser(null);
-            setHealth(null);
+            // A full reload, so nothing kept in memory reaches the next account on this browser.
+            window.location.replace('/');
         }
     }
 

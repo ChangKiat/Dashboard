@@ -23,6 +23,7 @@ import {
     roundMoney,
     tradeFeeFromEvent,
 } from '../utils/rakutenTradeFees';
+import { resolveAccountIcon } from '../utils/accountIcons';
 import AccountIcon from './AccountIcon';
 import RecordModal from './RecordModal';
 
@@ -130,6 +131,8 @@ export default function PortfolioModal({
         [accounts]
     );
 
+    const usesRakutenFees = account != null && resolveAccountIcon(account.name).key === 'rakuten';
+
     const tradePreview = useMemo(() => {
         const isBuyLike =
             (formMode === 'buy' || formMode === 'add-stock') && instrumentForm.kind !== 'fund';
@@ -141,27 +144,31 @@ export default function PortfolioModal({
         }
         const side = formMode === 'sell' ? 'sell' : 'buy';
         const gross = roundMoney(quantity * unitPrice);
-        const estimate = estimateRakutenTradeFee({
-            side,
-            gross,
-            monthToDateBuyGross: monthToDateBuyGross(summary?.events ?? [], tradeForm.date),
-            securityType: 'ordinary',
-            tradeDate: tradeForm.date,
-        });
-        const parsedFee = parseFeeInput(feeDirty ? tradeForm.fee : formatFeeAmount(estimate.total));
-        if (parsedFee == null) return { gross, estimate, fee: null as number | null, cashDelta: null, cashLeft: null };
+        // Other brokers charge differently: no guess for them.
+        const suggestedFee = usesRakutenFees
+            ? estimateRakutenTradeFee({
+                  side,
+                  gross,
+                  monthToDateBuyGross: monthToDateBuyGross(summary?.events ?? [], tradeForm.date),
+                  securityType: 'ordinary',
+                  tradeDate: tradeForm.date,
+              }).total
+            : 0;
+        const parsedFee = parseFeeInput(feeDirty ? tradeForm.fee : formatFeeAmount(suggestedFee));
+        if (parsedFee == null) return { gross, suggestedFee, fee: null as number | null, cashDelta: null, cashLeft: null };
         const fee = parsedFee;
         const cashDelta = side === 'buy' ? roundMoney(gross + fee) : roundMoney(gross - fee);
         const cashLeft =
             account && summary
                 ? roundMoney(summary.cashBalance + (side === 'buy' ? -cashDelta : cashDelta))
                 : null;
-        return { gross, estimate, fee, cashDelta, cashLeft };
+        return { gross, suggestedFee, fee, cashDelta, cashLeft };
     }, [
         account,
         feeDirty,
         formMode,
         summary,
+        usesRakutenFees,
         tradeForm.date,
         tradeForm.fee,
         tradeForm.quantity,
@@ -342,7 +349,7 @@ export default function PortfolioModal({
                         feeDirty
                             ? tradeForm.fee
                             : tradePreview
-                              ? formatFeeAmount(tradePreview.estimate.total)
+                              ? formatFeeAmount(tradePreview.suggestedFee)
                               : '0'
                     );
                     if (fee == null) {
@@ -399,7 +406,7 @@ export default function PortfolioModal({
                         feeDirty
                             ? tradeForm.fee
                             : tradePreview
-                              ? formatFeeAmount(tradePreview.estimate.total)
+                              ? formatFeeAmount(tradePreview.suggestedFee)
                               : '0'
                     );
                     if (fee == null) {
@@ -427,7 +434,7 @@ export default function PortfolioModal({
                         feeDirty
                             ? tradeForm.fee
                             : tradePreview
-                              ? formatFeeAmount(tradePreview.estimate.total)
+                              ? formatFeeAmount(tradePreview.suggestedFee)
                               : '0'
                     );
                     if (fee == null) {
@@ -1121,7 +1128,7 @@ export default function PortfolioModal({
                         <div className="form-field">
                             <div className="form-field-label-row">
                                 <label htmlFor="pf-fee">Service charges</label>
-                                {feeDirty && (
+                                {feeDirty && usesRakutenFees && (
                                     <button
                                         type="button"
                                         className="btn-link"
@@ -1143,7 +1150,7 @@ export default function PortfolioModal({
                                     feeDirty
                                         ? tradeForm.fee
                                         : tradePreview
-                                          ? formatFeeAmount(tradePreview.estimate.total)
+                                          ? formatFeeAmount(tradePreview.suggestedFee)
                                           : ''
                                 }
                                 onChange={(e) => {
@@ -1152,7 +1159,9 @@ export default function PortfolioModal({
                                 }}
                             />
                             <span className="portfolio-trade-hint">
-                                Rakuten estimate — edit if the contract differs
+                                {usesRakutenFees
+                                    ? 'Rakuten estimate — edit if the contract differs'
+                                    : 'Enter the fee on your contract note'}
                             </span>
                         </div>
                         {tradePreview && tradePreview.fee != null && (

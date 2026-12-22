@@ -4,7 +4,7 @@ import { getSpendingSummary } from '../agent/services/expenseService';
 import { getWorkoutHistory, groupWorkoutsBySession } from '../agent/services/gymService';
 import { caloriesFromSteps, getTodayMacroProgress } from '../agent/services/nutritionService';
 import { parseMonth } from './dateUtils';
-import { isTelegramConfigured, sendTelegramReport } from './telegramNotify';
+import { currentUserChatId, sendTelegramReport } from './telegramNotify';
 
 /**
  * The 9:30pm check-in: today's meals against the macro targets, spending (with any category
@@ -166,10 +166,10 @@ export async function buildNightlyCheckIn(date: string): Promise<string | null> 
 
 /** The scheduler's nightly-check-in job. Throws when the message could not be sent, so it is retried. */
 export async function runNightlyCheckIn(date: string): Promise<string> {
-    if (!isTelegramConfigured()) return 'skipped: Telegram is not configured';
+    if ((await currentUserChatId()) === null) return 'skipped: Telegram is not connected';
     const message = await buildNightlyCheckIn(date);
     if (!message) return 'nothing logged';
-    if (!(await sendTelegramReport(message, { markdown: false }))) {
+    if (!(await sendTelegramReport(message, { markdown: false, retried: true }))) {
         throw new Error('Telegram message not sent');
     }
     return message;

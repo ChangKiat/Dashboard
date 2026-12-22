@@ -159,6 +159,12 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         res.status(401).json({ error: 'Unauthorized' });
         return;
     }
+    // All tabs share one session cookie: a page opened as one account must not read or save as another.
+    const pageAccount = req.get('x-account');
+    if (pageAccount && pageAccount !== encodeURIComponent(user.email)) {
+        res.status(409).json({ error: 'Another account is signed in now. Reload the page.', code: 'account_changed' });
+        return;
+    }
     res.locals.user = user;
     next();
 }

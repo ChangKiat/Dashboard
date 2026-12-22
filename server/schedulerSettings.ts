@@ -1,5 +1,6 @@
-import { boolean, integer, pgTable, text } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { requireDb } from '../agent/db/client';
+import { currentUserId, ownedBy } from '../agent/db/owner';
 
 export const DEFAULT_JOBS = [
     { name: 'fixed-bills', label: 'Recurring bills', enabled: true, time: '09:00' },
@@ -7,11 +8,13 @@ export const DEFAULT_JOBS = [
     { name: 'nightly-check-in', label: 'Daily check-in', enabled: true, time: '21:30' },
 ] as const;
 export type JobSetting = { name: string; enabled: boolean; time: string };
-const settingsTable = pgTable('scheduler_settings', {
-    name: text('name').primaryKey(),
+/** One set per account. Dashboard-only, so not in the vendored schema. */
+const schedulerSettings = pgTable('scheduler_settings', {
+    userId: integer('user_id').notNull(),
+    name: text('name').notNull(),
     enabled: boolean('enabled').notNull(),
     at: integer('at_minutes').notNull(),
-});
+}, (t) => [primaryKey({ columns: [t.userId, t.name] })]);
 
 export function parseJobSettings(value: unknown): JobSetting[] {
     if (!Array.isArray(value) || value.length !== DEFAULT_JOBS.length) throw new Error('Provide all three jobs');
@@ -29,7 +32,7 @@ export function parseJobSettings(value: unknown): JobSetting[] {
 
 export async function loadJobSettings() {
     try {
-        const rows = await requireDb().select().from(settingsTable);
+        const rows = await requireDb().select().from(schedulerSettings).where(ownedBy(schedulerSettings));
         return { ready: true, jobs: DEFAULT_JOBS.map(job => {
             const row = rows.find(r => r.name === job.name);
             return row ? { ...job, enabled: row.enabled,
@@ -47,8 +50,9 @@ export async function saveJobSettings(jobs: JobSetting[]) {
     await requireDb().transaction(async tx => {
         for (const job of jobs) {
             const [hours, minutes] = job.time.split(':').map(Number);
-            const values = { name: job.name, enabled: job.enabled, at: hours * 60 + minutes };
-            await tx.insert(settingsTable).values(values).onConflictDoUpdate({ target: settingsTable.name, set: values });
+            const values = { enabled: job.enabled, at: hours * 60 + minutes };
+            await tx.insert(schedulerSettings).values({ userId: currentUserId(), name: job.name, ...values })
+                .onConflictDoUpdate({ target: [schedulerSettings.userId, schedulerSettings.name], set: values });
         }
     });
 }

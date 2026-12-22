@@ -25,7 +25,8 @@ function ownerEmails(): Set<string> {
     );
 }
 
-function ownerTelegramUserId(): number | null {
+/** TELEGRAM_USER_ID: the person who runs this server. */
+export function ownerTelegramUserId(): number | null {
     const id = Number(process.env.TELEGRAM_USER_ID);
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
@@ -55,7 +56,13 @@ export async function getUserByEmail(email: string, opts: { fresh?: boolean } = 
     return user;
 }
 
-/** The account linked to TELEGRAM_USER_ID: whose data the daily jobs work on. */
+/** The accounts the daily jobs run for: everyone who may use the Dashboard's data. */
+export async function listDataUserIds(): Promise<number[]> {
+    const rows = await requireDb().select().from(users).orderBy(users.id);
+    return rows.filter(hasDataAccess).map((user) => user.id);
+}
+
+/** The account linked to TELEGRAM_USER_ID. */
 export async function findOwnerUser(): Promise<User | null> {
     const ownerId = ownerTelegramUserId();
     if (ownerId === null) return null;

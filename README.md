@@ -60,17 +60,17 @@ Open [http://localhost:5173](http://localhost:5173)
 
 ## Daily jobs (scheduler)
 
-The server runs the jobs the Telegram bot used to run with node-cron ([server/dailyJobs.ts](server/dailyJobs.ts)), all in Asia/Kuala_Lumpur time, and reports to you through the bot:
+The server runs the jobs the Telegram bot used to run with node-cron ([server/dailyJobs.ts](server/dailyJobs.ts)), all in Asia/Kuala_Lumpur time, for each account in turn, with that account's own job times and data. Reports go through the bot to the Telegram that account connected; an account without Telegram still gets its bills and interest logged, but no messages. Problems with the scheduler itself go to `TELEGRAM_USER_ID`:
 
 - 9:00 fixed bills, with unit trust buys, funding transfers and loan payments
 - 9:00 interest accrual
 - 21:30 check-in ([server/nightlyCheckIn.ts](server/nightlyCheckIn.ts)): today's calories and protein against your targets, spending by category (plus any category you spent in today that is at 80% of its monthly budget or more), workouts and steps. Nothing is sent on a day with nothing logged, and a missed evening is skipped, not sent the next day.
 
-Nothing waits for an exact minute, because a free host may be asleep at 9:00. The server checks for due jobs when it starts, every 5 minutes while it's up, and on `POST /api/scheduler/run`. The `scheduled_job_runs` table (`AI Agent/scripts/migrate-scheduled-job-runs.sql`) keeps one row per job per day, so a day never runs twice. When the server was down, it catches up the bills and interest of up to 7 missed days, each dated on its own day. A failed day is retried twice, 30 minutes apart.
+Nothing waits for an exact minute, because a free host may be asleep at 9:00. The server checks for due jobs when it starts, every 5 minutes while it's up, and on `POST /api/scheduler/run`. The `scheduled_job_runs` table (`AI Agent/scripts/migrate-scheduled-job-runs.sql`) keeps one row per account, job and day, so a day never runs twice. When the server was down, it catches up the bills and interest of up to 7 missed days, each dated on its own day. A failed day is retried twice, 30 minutes apart.
 
 To turn it on:
 
-1. Run `migrate-scheduled-job-runs.sql` once (the Supabase SQL editor works).
+1. Run `migrate-scheduled-job-runs.sql` once (the Supabase SQL editor works), then `migrate-per-user-jobs.sql` after the multi-user migrations. A database made with the current `init-db.sql` needs neither.
 2. On the deployed server only, set `SCHEDULER_ENABLED=1`, `SCHEDULER_SECRET` (`openssl rand -hex 32`) and `TELEGRAM_BOT_TOKEN` (the same token as the AI Agent).
 3. If the host sleeps when idle (Render free plan), have something wake it at 9:05 and 21:35. Waking it is enough: the server runs the due jobs as soon as it starts, so a plain `GET /api/health` will do, and the cron service never needs `SCHEDULER_SECRET`.
    - **Use [cron-job.org](https://cron-job.org)** (free, runs on the minute). Create a cron job with the URL `https://<your-app>.onrender.com/api/health`, a custom schedule of `5,35 9,21,22 * * *` and the time zone Asia/Kuala_Lumpur. That covers 9:05 and 21:35 with retries; the extra pings never run a day twice. If cron-job.org reports a timeout, that's fine: Render takes about 30 seconds to wake, longer than cron-job.org waits, and the request still wakes it.
@@ -163,7 +163,9 @@ Details:
 ### Configure job times in Dashboard
 
 Open **Organize > Scheduler** to set each job's Malaysia time and on/off state.
-Install `scripts/migrate-scheduler-settings.sql` before using Save. Until that
+Each account has its own settings.
+Install `scripts/migrate-scheduler-settings.sql` before using Save (a table from an
+earlier version also needs `AI Agent/scripts/migrate-per-user-jobs.sql`). Until that
 migration is installed, the existing 09:00 / 21:30 defaults continue to work.
 Settings persist in the database and are read on each check; no restart is needed.
 `SCHEDULER_ENABLED=1` remains the server master switch, shown on the settings page.

@@ -4,7 +4,7 @@ import { integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-co
 import { loadExpenseCategories } from '../agent/config/expenseCategories';
 import { loadPaymentAccounts, resolvePaymentMethod } from '../agent/config/paymentMethods';
 import { requireDb } from '../agent/db/client';
-import { ownedBy, runAsUser } from '../agent/db/owner';
+import { currentUserId, ownedBy, runAsUser } from '../agent/db/owner';
 import { expenses, loanPayments } from '../agent/db/schema';
 import {
     appendExpense,
@@ -25,8 +25,8 @@ import {
 import { getInstrumentById } from '../agent/services/investmentPortfolioService';
 import { applyLoanPayment, type AppliedLoanPayment } from '../agent/services/loanService';
 import { runNightlyCheckIn } from './nightlyCheckIn';
-import { sendTelegramReport } from './telegramNotify';
-import { findOwnerUser } from './users';
+import { sendOperatorAlert, sendTelegramReport } from './telegramNotify';
+import { listDataUserIds } from './users';
 import { ensureFinanceCaches } from './financeCaches';
 
 /**
@@ -35,15 +35,17 @@ import { ensureFinanceCaches } from './financeCaches';
  *
  * A host may put this server to sleep, so nothing waits for an exact minute. Each run (a timer
  * while the server is up, the server starting, or POST /api/scheduler/run from an outside ping)
- * runs every job that is due and not yet done. scheduled_job_runs holds one row per job per day,
+ * runs every job that is due and not yet done, for each account in turn with that account's own
+ * settings, data and Telegram chat. scheduled_job_runs holds one row per account, job and day,
  * and inserting that row is the lock: a day is never run twice, even by two servers at once, and
  * a day the server missed is caught up later with that day's date (except a todayOnly job).
  */
 
-/** AI Agent/scripts/migrate-scheduled-job-runs.sql. Dashboard-only, so not in the vendored schema. */
+/** AI Agent/scripts/migrate-scheduled-job-runs.sql and migrate-per-user-jobs.sql. Dashboard-only, so not in the vendored schema. */
 const scheduledJobRuns = pgTable(
     'scheduled_job_runs',
     {
+        userId: integer('user_id').notNull(),
         job: text('job').notNull(),
         runDate: text('run_date').notNull(),
         /** running | done | failed */
@@ -54,7 +56,7 @@ const scheduledJobRuns = pgTable(
         startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
         finishedAt: timestamp('finished_at', { withTimezone: true }),
     },
-    (t) => [primaryKey({ columns: [t.job, t.runDate] })]
+    (t) => [primaryKey({ columns: [t.userId, t.job, t.runDate] })]
 );
 
 const TIMEZONE = 'Asia/Kuala_Lumpur';
@@ -384,7 +386,7 @@ async function runFixedBills(date: string, today: string): Promise<string> {
             const line = await logFixedBill(exp);
             if (line) loggedList += line;
         } catch (billError) {
-            console.error(`Fixed bill #${exp.id} (${exp.description}) not applied:`, billError);
+            console.error(`Fixed bill #${exp.id} not applied:`, billError);
             notApplied += `\n- ${escapeMarkdown(exp.description)} (${exp.currency} ${exp.amount}): ${escapeMarkdown(errorText(billError))}`;
         }
     }
@@ -417,7 +419,7 @@ async function runInterest(date: string, today: string): Promise<string> {
             if (!result?.created) continue;
             loggedList += `\n- ${escapeMarkdown(sched.description)} (${sched.currency} ${result.amount.toFixed(2)} → ${escapeMarkdown(sched.paymentMethod)})`;
         } catch (schedError) {
-            console.error(`Interest schedule #${sched.id} (${sched.description}) not accrued:`, schedError);
+            console.error(`Interest schedule #${sched.id} not accrued:`, schedError);
             notApplied += `\n- ${escapeMarkdown(sched.description)}: ${escapeMarkdown(errorText(schedError))}`;
         }
     }
@@ -459,7 +461,7 @@ async function loadLedger(job: JobName, since: string): Promise<{ firstRunDate: 
     const [first] = await db
         .select({ date: min(scheduledJobRuns.runDate) })
         .from(scheduledJobRuns)
-        .where(eq(scheduledJobRuns.job, job));
+        .where(and(ownedBy(scheduledJobRuns), eq(scheduledJobRuns.job, job)));
     const rows = await db
         .select({
             runDate: scheduledJobRuns.runDate,
@@ -468,7 +470,7 @@ async function loadLedger(job: JobName, since: string): Promise<{ firstRunDate: 
             attempts: scheduledJobRuns.attempts,
         })
         .from(scheduledJobRuns)
-        .where(and(eq(scheduledJobRuns.job, job), gte(scheduledJobRuns.runDate, since)));
+        .where(and(ownedBy(scheduledJobRuns), eq(scheduledJobRuns.job, job), gte(scheduledJobRuns.runDate, since)));
     return { firstRunDate: first?.date ?? null, rows };
 }
 
@@ -480,9 +482,9 @@ async function claimRun(job: JobName, date: string, triggeredBy: string): Promis
     const retryBefore = new Date(now - FAILED_RETRY_MS).toISOString();
     const [row] = await requireDb()
         .insert(scheduledJobRuns)
-        .values({ job, runDate: date, status: 'running', triggeredBy })
+        .values({ userId: currentUserId(), job, runDate: date, status: 'running', triggeredBy })
         .onConflictDoUpdate({
-            target: [scheduledJobRuns.job, scheduledJobRuns.runDate],
+            target: [scheduledJobRuns.userId, scheduledJobRuns.job, scheduledJobRuns.runDate],
             set: {
                 status: 'running',
                 triggeredBy,
@@ -503,7 +505,7 @@ async function finishRun(job: JobName, date: string, status: 'done' | 'failed', 
     await requireDb()
         .update(scheduledJobRuns)
         .set({ status, summary, finishedAt: new Date() })
-        .where(and(eq(scheduledJobRuns.job, job), eq(scheduledJobRuns.runDate, date)));
+        .where(and(ownedBy(scheduledJobRuns), eq(scheduledJobRuns.job, job), eq(scheduledJobRuns.runDate, date)));
 }
 
 /** Accounts and categories may have been edited in Telegram since startup. A failed load keeps the cached list. */
@@ -517,16 +519,19 @@ async function reloadFinanceCaches(): Promise<void> {
     }
 }
 
-const lastErrorAlertAt = new Map<JobName, number>();
+const lastErrorAlertAt = new Map<string, number>();
 
-/** The scheduler itself failed (database down, table missing): alert at most once an hour per job. */
-async function reportSchedulerError(job: JobName, error: unknown): Promise<void> {
-    console.error(`Scheduler: ${job} not run:`, error);
+/**
+ * The scheduler itself failed (database down, table missing): alert whoever runs the server, at most
+ * once an hour per job however many accounts it hits.
+ */
+async function reportSchedulerError(job: JobName | 'all jobs', error: unknown): Promise<void> {
+    console.error(`Scheduler: ${job} not run for account #${currentUserId()}:`, error);
     const last = lastErrorAlertAt.get(job) ?? 0;
     if (Date.now() - last < 60 * 60_000) return;
     lastErrorAlertAt.set(job, Date.now());
-    await sendTelegramReport(
-        `🚨 *Scheduler error* (${job}): ${escapeMarkdown(errorText(error))}\nIt tries again on the next run.`
+    await sendOperatorAlert(
+        `🚨 *Scheduler error* (${job}, account #${currentUserId()}): ${escapeMarkdown(errorText(error))}\nIt tries again on the next run.`
     );
 }
 
@@ -564,9 +569,7 @@ async function runDueJobsOnce(triggeredBy: string): Promise<JobRunResult[]> {
     const results: JobRunResult[] = [];
     let cachesReloaded = false;
 
-    let settings;
-    try { settings = await loadJobSettings(); }
-    catch (error) { console.error('Cannot read scheduler settings; skipping this tick:', error); return []; }
+    const settings = await loadJobSettings();
     for (const definition of JOBS) {
         const setting = settings.jobs.find(j => j.name === definition.name)!;
         if (!setting.enabled) continue;
@@ -597,25 +600,34 @@ async function reportJobsPaused(reason: string): Promise<void> {
     console.error('Scheduler: no jobs run:', reason);
     if (Date.now() - lastPausedAlertAt < 60 * 60_000) return;
     lastPausedAlertAt = Date.now();
-    await sendTelegramReport(`🚨 *Daily jobs are paused*\n${escapeMarkdown(reason)}\nBills and interest from the last ${CATCH_UP_DAYS} days are logged once this is fixed.`);
+    await sendOperatorAlert(`🚨 *Daily jobs are paused*\n${escapeMarkdown(reason)}\nBills and interest from the last ${CATCH_UP_DAYS} days are logged once this is fixed.`);
 }
 
-/**
- * The ledger, the settings and the Telegram reports are still one set for the whole server, so the
- * jobs work on the owner's data only (MULTI_USER.md).
- */
-async function runDueJobsAsOwner(triggeredBy: string): Promise<JobRunResult[]> {
+/** The due jobs of each account, one account after the other. One that fails does not stop the next. */
+export async function runDueJobsForUsers(userIds: number[], triggeredBy: string): Promise<JobRunResult[]> {
+    const results: JobRunResult[] = [];
+    for (const userId of userIds) {
+        await runAsUser(userId, async () => {
+            try {
+                // Never log a bill with nothing loaded: its category would become "Other".
+                await ensureFinanceCaches();
+                results.push(...(await runDueJobsOnce(triggeredBy)));
+            } catch (error) {
+                await reportSchedulerError('all jobs', error);
+            }
+        });
+    }
+    return results;
+}
+
+async function runDueJobsForEveryone(triggeredBy: string): Promise<JobRunResult[]> {
     try {
-        const owner = await findOwnerUser();
-        if (!owner) {
+        const userIds = await listDataUserIds();
+        if (userIds.length === 0) {
             await reportJobsPaused('Your Dashboard account is not connected to Telegram. Connect it again in your profile.');
             return [];
         }
-        return await runAsUser(owner.id, async () => {
-            // Never log a bill with nothing loaded: its category would become "Other".
-            await ensureFinanceCaches();
-            return runDueJobsOnce(triggeredBy);
-        });
+        return await runDueJobsForUsers(userIds, triggeredBy);
     } catch (error) {
         await reportJobsPaused(errorText(error));
         return [];
@@ -628,7 +640,7 @@ let inFlight: Promise<JobRunResult[]> | null = null;
 export function runDueJobs(triggeredBy: string): Promise<JobRunResult[]> {
     if (!isSchedulerEnabled()) return Promise.resolve([]);
     if (!inFlight) {
-        inFlight = runDueJobsAsOwner(triggeredBy).finally(() => {
+        inFlight = runDueJobsForEveryone(triggeredBy).finally(() => {
             inFlight = null;
         });
     }

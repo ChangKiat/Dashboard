@@ -538,17 +538,27 @@ function qs(range: DateRange): string {
     return `start=${range.start}&end=${range.end}`;
 }
 
+let pageAccount: string | null = null;
+
+/** The account this page shows. The server refuses requests once another tab signs in as someone else. */
+export function setPageAccount(email: string | null) {
+    pageAccount = email;
+}
+
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, {
         ...init,
         credentials: 'include',
         headers: {
             ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(pageAccount ? { 'X-Account': encodeURIComponent(pageAccount) } : {}),
             ...init?.headers,
         },
     });
     if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        // Signed out, or someone else signed in, in another tab: stop showing this account's data.
+        if (pageAccount && (res.status === 401 || body.code === 'account_changed')) window.location.reload();
         throw new Error(body.error || `Request failed: ${res.status}`);
     }
     return res.json();
