@@ -1,6 +1,6 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { requireDb } from '../db/client';
-import { expenses, fixedExpenses, investmentEvents } from '../db/schema';
+import { expenses, fixedExpenses, incomes, investmentEvents } from '../db/schema';
 import { getExpenseCategories, resolveCategory } from '../config/expenseCategories';
 import {
     displayPaymentMethod,
@@ -9,8 +9,14 @@ import {
     resolvePaymentMethod,
     setPaymentAccountsCache,
 } from '../config/paymentMethods';
-import { getReimbursementsByExpenseIds, getUnlinkedIncomeTotal, deleteIncomesByExpenseId, getTransferFeesForSpendingSummary } from './incomeService';
-import { isFrequencyDue, isIntervalDue, lastDayOfMonth } from './fixedSchedule';
+import {
+    deleteIncomesByExpenseId,
+    getReimbursementsByExpenseIds,
+    sumReimbursementsByExpenseId,
+    sumTransferFeesForSpendingSummary,
+    sumUnlinkedIncome,
+} from './incomeService';
+import { isMonthlyExpenseDue, isIntervalDue, lastDayOfMonth } from './fixedSchedule';
 import type { PaymentAccount } from './paymentAccountService';
 import {
     computeInstallmentSplit,
@@ -200,6 +206,7 @@ export async function getSpendingReimbursements(
 }
 
 export type AppendExpenseOptions = {
+    recurringId?: number;
     /**
      * Store an account that does not resolve as its trimmed raw text instead of null
      * (`resolvePaymentMethod(x) ?? x.trim()`), so a fixed bill stored as "Cash" or under a
@@ -233,6 +240,7 @@ export async function appendExpense(
             category: resolveCategory(category),
             description,
             paymentMethod: paymentMethodForInsert(paymentMethod, options?.keepRaw),
+            recurringId: options?.recurringId,
             tripId: trip?.tripId ?? null,
             tripLeg: trip?.tripLeg ?? null,
             fxAmount: trip?.fxAmount != null ? String(trip.fxAmount) : null,
@@ -409,17 +417,19 @@ export async function getSpendingSummary(
     paymentMethod?: string
 ) {
     const db = requireDb();
-    const rows = await db.select().from(expenses);
+    const [rows, incomeRows] = await Promise.all([
+        db.select().from(expenses),
+        db.select().from(incomes),
+    ]);
     const budgetPeriod = resolveBudgetPeriod(startDate, endDate);
 
     const effectiveStart = startDate ?? budgetPeriod.periodStart;
     const effectiveEnd = endDate ?? budgetPeriod.periodEnd;
     const resolvedFilterCategory = category ? resolveCategory(category) : undefined;
 
-    const expenseIds = rows.map((r) => r.id);
     const reimbursedByExpenseId = addFundRepaymentsToExchanges(
         rows,
-        await getReimbursementsByExpenseIds(expenseIds)
+        sumReimbursementsByExpenseId(incomeRows)
     );
 
     let totalGross = 0;
@@ -469,7 +479,8 @@ export async function getSpendingSummary(
     }
 
     // Account-transfer fees count as Bank charges spending, over the same period as the rows above.
-    const transferFeeSummary = await getTransferFeesForSpendingSummary(
+    const transferFeeSummary = sumTransferFeesForSpendingSummary(
+        incomeRows,
         effectiveStart,
         effectiveEnd,
         {
@@ -496,7 +507,7 @@ export async function getSpendingSummary(
         }
     }
 
-    const totalIncome = await getUnlinkedIncomeTotal(effectiveStart, effectiveEnd);
+    const totalIncome = sumUnlinkedIncome(incomeRows, effectiveStart, effectiveEnd);
 
     const budgetStatus = budgetPeriod.singleMonth
         ? getExpenseCategories().map(({ category: cat, monthlyBudget }) => {
@@ -538,7 +549,8 @@ export async function addFixedExpense(
     loan?: FixedExpenseLoanFields | null,
     instrumentId?: number | null,
     /** Repeat every `days` days from `startDate` instead of on `dayOfMonth`. */
-    interval?: { days: number; startDate: string } | null
+    interval?: { days: number | null; startDate: string } | null,
+    billingPrice?: { amount: number; currency: string } | null
 ) {
     const db = requireDb();
     const resolvedCategory = resolveCategory(category);
@@ -548,6 +560,7 @@ export async function addFixedExpense(
     })();
     const keepInstrument = resolvedCategory.toLowerCase() === 'investment';
     await db.insert(fixedExpenses).values({
+        billingPrice,
         dayOfMonth,
         amount: String(amount),
         currency: currency || 'MYR',
@@ -569,6 +582,7 @@ export async function addFixedExpense(
 }
 
 export type DueFixedExpense = {
+    billingPrice?: { amount: number; currency: string } | null;
     id: number;
     date: string;
     amount: number;
@@ -672,7 +686,7 @@ function isFixedExpenseDueOn(
         return isIntervalDue(row.intervalStartDate, row.intervalDays, date);
     }
     if (day !== Math.min(row.dayOfMonth, lastDayOfMonth(year, month))) return false;
-    return isFrequencyDue(row.startMonth, row.frequencyMonths, month);
+    return isMonthlyExpenseDue(row, year, month);
 }
 
 /**
@@ -696,6 +710,7 @@ export async function getFixedExpensesDueOn(dateStr: string): Promise<DueFixedEx
     return due.flatMap((row): DueFixedExpense[] => {
         const base = {
             id: row.id,
+            billingPrice: row.billingPrice,
             date: dateStr,
             currency: row.currency,
             category: resolveCategory(row.category),
@@ -705,6 +720,7 @@ export async function getFixedExpensesDueOn(dateStr: string): Promise<DueFixedEx
             instrumentId: row.instrumentId ?? null,
         };
         const loan = loanFieldsFromRow(row);
+        if (loan.remainingPrincipal === 0) return [];
         if (!loan.loanMethod) {
             return [{ ...base, amount: parseFloat(row.amount), loan: null }];
         }
@@ -880,13 +896,18 @@ export async function deleteExpense(id: number): Promise<boolean> {
 
 export async function getActiveFixedExpenses() {
     const db = requireDb();
-    const rows = await db
-        .select()
-        .from(fixedExpenses)
-        .where(eq(fixedExpenses.active, true));
-
+    const [rows, pending] = await Promise.all([
+        db.select().from(fixedExpenses).where(eq(fixedExpenses.active, true)),
+        db
+            .select({ id: expenses.id, bill: expenses.recurringId, date: expenses.date })
+            .from(expenses)
+            .where(and(isNotNull(expenses.recurringId), eq(expenses.chargeConfirmed, false)))
+            .orderBy(expenses.date),
+    ]);
     return rows.map((row) => ({
         id: row.id,
+        billingPrice: row.billingPrice,
+        pendingCharges: pending.filter(charge => charge.bill === row.id),
         description: row.description,
         category: resolveCategory(row.category),
         amount: parseFloat(row.amount),
@@ -906,6 +927,7 @@ export async function getActiveFixedExpenses() {
 export async function updateFixedExpenseById(
     id: number,
     fields: {
+        billingPrice?: { amount: number; currency: string } | null;
         description?: string;
         category?: string;
         amount?: number;
@@ -921,7 +943,8 @@ export async function updateFixedExpenseById(
     }
 ): Promise<boolean> {
     const db = requireDb();
-    const set: Record<string, string | number | null> = {};
+    const set: Record<string, string | number | null | { amount: number; currency: string }> = {};
+    if (fields.billingPrice !== undefined) set.billingPrice = fields.billingPrice;
 
     const nextCategory =
         fields.category != null ? resolveCategory(fields.category) : undefined;
@@ -940,8 +963,9 @@ export async function updateFixedExpenseById(
         set.intervalDays = fields.intervalDays;
         if (fields.intervalDays == null) set.intervalStartDate = null;
     }
-    if (fields.intervalStartDate != null && fields.intervalDays !== null) {
+    if (fields.intervalStartDate != null) {
         set.intervalStartDate = fields.intervalStartDate;
+        if (fields.intervalDays === null) set.startMonth = Number(fields.intervalStartDate.slice(5, 7));
     }
 
     const guardsPayment = fields.paymentMethod !== undefined;
@@ -1109,6 +1133,10 @@ if (require.main === module) {
     expectEq(isFixedExpenseDueOn(bill(31, 1, 3), 2026, 6, 30), false, 'quarterly day 31 not due in Jun');
 
     // Every-N-days bill: the day of month is ignored.
+    const movedBill = { ...bill(31, 12, 3), intervalStartDate: '2027-03-31' };
+    expectEq(isFixedExpenseDueOn(movedBill, 2026, 12, 31), false, 'skip quarter before chosen date');
+    expectEq(isFixedExpenseDueOn(movedBill, 2027, 3, 31), true, 'due on chosen date');
+    expectEq(isFixedExpenseDueOn(movedBill, 2027, 6, 30), true, 'next quarter clamps to month end');
     const pass = { ...bill(11), intervalDays: 30, intervalStartDate: '2026-11-11' };
     expectEq(isFixedExpenseDueOn(pass, 2026, 11, 11), true, '30-day pass due on its start date');
     expectEq(isFixedExpenseDueOn(pass, 2026, 12, 11), true, '30-day pass due 30 days later');

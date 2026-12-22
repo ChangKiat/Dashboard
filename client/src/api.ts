@@ -50,6 +50,22 @@ export interface ExpenseReimbursement {
     id: number;
     source: string | null;
     amount: number;
+    date?: string | null;
+    category?: string | null;
+    description?: string | null;
+    /** Account the money was received into. */
+    paymentMethod?: string | null;
+}
+
+/** The Account transfer income an expense created (e.g. funding an investment account). */
+export interface ExpenseLinkedTransfer {
+    id: number;
+    date: string;
+    amount: number;
+    description: string;
+    paymentMethod: string | null;
+    fromPaymentMethod: string | null;
+    transferFee: number | null;
 }
 
 export type TripLeg = 'exchange' | 'fund' | 'card';
@@ -67,6 +83,7 @@ export interface ExpenseTransaction {
     reimbursed?: number;
     netAmount?: number;
     reimbursements?: ExpenseReimbursement[];
+    linkedTransfer?: ExpenseLinkedTransfer | null;
     tripId?: number | null;
     tripLeg?: TripLeg | null;
     fxAmount?: number | null;
@@ -178,6 +195,8 @@ export interface IncomeDailyResponse {
 export type LoanMethod = 'reducing' | 'flat' | 'included';
 
 export interface FixedExpenseConfig {
+    billingPrice?: { amount: number; currency: string } | null;
+    pendingCharges?: {id: number; date: string}[];
     id: number;
     description: string;
     category: string;
@@ -394,6 +413,7 @@ export interface RebateSummary {
 }
 
 export interface WorkoutDailyPoint {
+    trainingLoadKg: number | null;
     date: string;
     sessionCount: number;
     totalSets: number;
@@ -659,6 +679,12 @@ export function deleteExpenseTransaction(id: number) {
     return fetchJson<{ ok: true }>(`/api/expenses/transactions/${id}`, { method: 'DELETE' });
 }
 
+export function confirmRecurringCharge(id: number, charge: number, amount: number) {
+    return fetchJson(`/api/expenses/fixed/${id}/confirm/${charge}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount })
+    });
+}
+
 export function createFixedExpense(
     fields: Pick<
         FixedExpenseConfig,
@@ -739,6 +765,12 @@ export function logLoanPayment(id: number, date: string) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date }),
+    });
+}
+
+export function completeLoan(id: number) {
+    return fetchJson<{ ok: true }>(`/api/expenses/fixed/${id}/complete-loan`, {
+        method: 'POST',
     });
 }
 
@@ -1406,6 +1438,21 @@ export function recordPortfolioPriceMark(fields: {
     });
 }
 
+/** Sets the current value (RM) of several unit trusts on one investment account at once. */
+export function recordFundValues(
+    accountId: number,
+    fields: { date: string; values: { instrumentId: number; value: number }[] }
+) {
+    return fetchJson<{ ok: true; updated: number }>(
+        `/api/investments/accounts/${accountId}/fund-values`,
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(fields),
+        }
+    );
+}
+
 export function accrueFdInterest(
     instrumentId: number,
     fields: {
@@ -1435,10 +1482,14 @@ export interface CarServiceItem {
     amount: number;
 }
 
+export const carVisitTypes = ['Normal service', 'Accessory repair'] as const;
+export type CarVisitType = typeof carVisitTypes[number];
+
 export interface CarServiceVisit {
+    visitType: CarVisitType;
     id: number;
     date: string;
-    odometerKm: number;
+    odometerKm: number | null;
     notes: string | null;
     total: number;
     items: CarServiceItem[];
@@ -1480,8 +1531,9 @@ export function fetchCarServiceOverview() {
 }
 
 export function createCarServiceVisit(fields: {
+    visitType?: CarVisitType;
     date: string;
-    odometerKm: number;
+    odometerKm?: number | null;
     notes?: string | null;
     items?: { category: string; description: string; amount: number }[];
 }) {
@@ -1494,7 +1546,7 @@ export function createCarServiceVisit(fields: {
 
 export function updateCarServiceVisit(
     id: number,
-    fields: Partial<{ date: string; odometerKm: number; notes: string | null }>
+    fields: Partial<{ visitType: CarVisitType; date: string; odometerKm: number | null; notes: string | null; items: (Pick<CarServiceItem, 'category' | 'description' | 'amount'> & { id?: number })[] }>
 ) {
     return fetchJson<{ ok: true; visit: CarServiceVisit }>(`/api/car-service/visits/${id}`, {
         method: 'PATCH',
@@ -1592,6 +1644,34 @@ export function fetchTaxReliefOverview(year: number) {
     return fetchJson<TaxReliefOverview>(`/api/tax-relief?year=${year}`);
 }
 
+export type TaxReliefDocumentKind = 'ea' | 'lhdn';
+
+export interface TaxReliefDocument {
+    id: number;
+    kind: TaxReliefDocumentKind;
+    fileName: string;
+}
+
+export function taxReliefDocumentUrl(year: number, id: number) {
+    return `/api/tax-relief/documents/${year}/${id}`;
+}
+
+export function fetchTaxReliefDocuments(year: number) {
+    return fetchJson<TaxReliefDocument[]>(`/api/tax-relief/documents/${year}`);
+}
+
+export function uploadTaxReliefDocument(year: number, kind: TaxReliefDocumentKind, file: File) {
+    return fetchJson<TaxReliefDocument>(`/api/tax-relief/documents/${year}/${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent(file.name) },
+        body: file,
+    });
+}
+
+export function deleteTaxReliefDocument(year: number, id: number) {
+    return fetchJson<{ ok: true }>(taxReliefDocumentUrl(year, id), { method: 'DELETE' });
+}
+
 export function createTaxReliefClaim(fields: TaxReliefClaimFields) {
     return fetchJson<{ ok: true; id: number }>('/api/tax-relief/claims', {
         method: 'POST',
@@ -1630,4 +1710,58 @@ export function taxReliefReceiptUrl(id: number, download = false) {
 
 export function deleteTaxReliefReceipt(id: number) {
     return fetchJson<{ ok: true }>(`/api/tax-relief/receipts/${id}`, { method: 'DELETE' });
+}
+
+export interface SchedulerJob { name: string; label: string; enabled: boolean; time: string }
+export interface SchedulerSettings { ready: boolean; serverEnabled: boolean; timezone: string; jobs: SchedulerJob[] }
+export function fetchSchedulerSettings() { return fetchJson<SchedulerSettings>('/api/scheduler/settings'); }
+export function saveSchedulerSettings(jobs: SchedulerJob[]) {
+    return fetchJson<{ ok: true }>('/api/scheduler/settings', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobs }),
+    });
+}
+
+export type AssetStatus = 'active' | 'sold' | 'broken';
+
+export interface Asset {
+    id: number;
+    name: string;
+    category: string;
+    status: AssetStatus;
+    purchaseDate: string;
+    purchaseValue: number;
+    currentValue: number | null;
+    notes: string | null;
+    /** 0 when there is no picture. */
+    imageVersion: number;
+}
+
+export type AssetFields = Omit<Asset, 'id' | 'imageVersion'>;
+
+export function fetchAssets() {
+    return fetchJson<Asset[]>('/api/assets');
+}
+
+/** A null id adds a new asset. */
+export function saveAsset(id: number | null, fields: AssetFields) {
+    return fetchJson<{ id: number }>(id == null ? '/api/assets' : `/api/assets/${id}`, {
+        method: id == null ? 'POST' : 'PUT',
+        body: JSON.stringify(fields),
+    });
+}
+
+export function deleteAsset(id: number) {
+    return fetchJson<{ ok: true }>(`/api/assets/${id}`, { method: 'DELETE' });
+}
+
+export function uploadAssetImage(id: number, image: Blob) {
+    return fetchJson<{ ok: true }>(`/api/assets/${id}/image`, {
+        method: 'PUT',
+        headers: { 'Content-Type': image.type },
+        body: image,
+    });
+}
+
+export function assetImageUrl(asset: Pick<Asset, 'id' | 'imageVersion'>) {
+    return `/api/assets/${asset.id}/image?v=${asset.imageVersion}`;
 }

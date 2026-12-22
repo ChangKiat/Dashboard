@@ -194,15 +194,22 @@ export function plural(count: number, word: string) {
     return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-/** A month of workouts, meals, weigh-ins and steps, shared by the Health tabs. */
-export function useHealthData(month: string) {
+/**
+ * A month of workouts, meals, weigh-ins and steps, shared by the Health tabs.
+ * With `exerciseStats: false`, topExercises, weightTrend and prs are not loaded and stay empty.
+ */
+export function useHealthData(month: string, { exerciseStats = true }: { exerciseStats?: boolean } = {}) {
     const [data, setData] = useState<HealthData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const fingerprintRef = useRef<string | null>(null);
+    const shownMonthRef = useRef(month);
+    shownMonthRef.current = month;
 
     const loadData = useCallback(async () => {
         const range = monthToDateRange(month);
+        // A slow response for a month the user has since left must not replace the current one.
+        const isCurrent = () => shownMonthRef.current === month;
         const [
             dailyRes,
             exRes,
@@ -215,8 +222,8 @@ export function useHealthData(month: string) {
             settingsRes,
         ] = await Promise.all([
             fetchWorkoutDaily(range),
-            fetchWorkoutExercises(range),
-            fetchWorkoutPRs(),
+            exerciseStats ? fetchWorkoutExercises(range) : null,
+            exerciseStats ? fetchWorkoutPRs() : null,
             fetchWorkoutHistory(range),
             fetchNutritionDaily(range),
             fetchMeals(range),
@@ -224,14 +231,15 @@ export function useHealthData(month: string) {
             fetchDailyActivityLogs(range),
             fetchNutritionSettings(),
         ]);
+        if (!isCurrent()) return;
 
         setData({
             month,
             workoutSeries: dailyRes.series,
             nutritionSeries: nutritionRes.series,
-            topExercises: exRes.top.slice(0, 8),
-            weightTrend: exRes.weightTrend,
-            prs: prsRes.prs,
+            topExercises: exRes?.top.slice(0, 8) ?? [],
+            weightTrend: exRes?.weightTrend ?? {},
+            prs: prsRes?.prs ?? [],
             history: historyRes.entries,
             meals: mealsRes.entries,
             bodyWeightLogs: weightRes.entries,
@@ -241,9 +249,15 @@ export function useHealthData(month: string) {
             nutritionSettings: settingsRes,
         });
 
-        const status = await fetchSyncStatus(month, 'health');
-        fingerprintRef.current = status.fingerprint;
-    }, [month]);
+        // Not awaited, so the page shows as soon as its data is in. If this fails, '' makes the
+        // next poll reload and try again.
+        void fetchSyncStatus(month, 'health')
+            .then((status) => status.fingerprint)
+            .catch(() => '')
+            .then((fingerprint) => {
+                if (isCurrent()) fingerprintRef.current = fingerprint;
+            });
+    }, [month, exerciseStats]);
 
     useEffect(() => {
         let cancelled = false;
@@ -266,9 +280,10 @@ export function useHealthData(month: string) {
 
     const reload = useCallback(() => {
         loadData().catch((err) => {
+            if (shownMonthRef.current !== month) return;
             setError(err instanceof Error ? err.message : 'Failed to refresh');
         });
-    }, [loadData]);
+    }, [loadData, month]);
 
     const handleStale = useCallback(() => loadData(), [loadData]);
 

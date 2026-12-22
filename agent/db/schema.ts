@@ -20,6 +20,8 @@ export const expenses = pgTable('expenses', {
     category: text('category').default('Other').notNull(),
     description: text('description').notNull(),
     paymentMethod: text('payment_method'),
+    recurringId: integer('recurring_id'),
+    chargeConfirmed: boolean('charge_confirmed').default(false).notNull(),
     tripId: integer('trip_id').references(() => trips.id),
     tripLeg: text('trip_leg'),
     fxAmount: numeric('fx_amount', { precision: 12, scale: 2 }),
@@ -60,6 +62,7 @@ export const budgets = pgTable('budgets', {
 export const fixedExpenses = pgTable('fixed_expenses', {
     id: serial('id').primaryKey(),
     userId: integer('user_id').references(() => users.id),
+    billingPrice: jsonb('billing_price').$type<{ currency: string; amount: number }>(),
     dayOfMonth: integer('day_of_month').notNull(),
     amount: numeric('amount', { precision: 12, scale: 2 }).notNull(),
     frequencyMonths: integer('frequency_months').default(1).notNull(),
@@ -265,8 +268,9 @@ export const investmentLots = pgTable('investment_lots', {
 export const carServiceVisits = pgTable('car_service_visits', {
     id: serial('id').primaryKey(),
     userId: integer('user_id').references(() => users.id),
+    visitType: text('visit_type', { enum: ['Normal service', 'Accessory repair'] }).notNull().default('Normal service'),
     date: text('date').notNull(),
-    odometerKm: integer('odometer_km').notNull(),
+    odometerKm: integer('odometer_km'),
     notes: text('notes'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -326,5 +330,31 @@ export const users = pgTable('users', {
     /** One-time code shown on the profile page, cleared once used. */
     telegramLinkCode: text('telegram_link_code').unique(),
     telegramLinkCodeExpiresAt: timestamp('telegram_link_code_expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const taxReliefDocuments = pgTable('tax_relief_documents', {
+    id: serial('id').primaryKey(),
+    ownerEmail: text('owner_email').notNull(),
+    year: integer('year').notNull(),
+    kind: text('kind').notNull(),
+    fileName: text('file_name').notNull(),
+    data: bytea('data').notNull(),
+});
+
+/** Personal belongings. The picture is a cut-out sticker with a transparent background. */
+export const assets = pgTable('assets', {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    status: text('status', { enum: ['active', 'sold', 'broken'] }).notNull().default('active'),
+    purchaseDate: text('purchase_date').notNull(),
+    purchaseValue: numeric('purchase_value', { precision: 12, scale: 2 }).notNull(),
+    currentValue: numeric('current_value', { precision: 12, scale: 2 }),
+    notes: text('notes'),
+    image: bytea('image'),
+    imageMime: text('image_mime'),
+    /** Goes up with every new picture so the page fetches it again; 0 means no picture. */
+    imageVersion: integer('image_version').notNull().default(0),
     createdAt: timestamp('created_at').defaultNow().notNull(),
 });

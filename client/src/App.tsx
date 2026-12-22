@@ -1,6 +1,8 @@
+import SchedulerSection from './components/SchedulerSection';
 import { useCallback, useEffect, useState } from 'react';
 import { fetchHealth, getAuthMe, logoutAuth, type AuthUser } from './api';
 import AppHeader from './components/AppHeader';
+import AssetsSection from './components/AssetsSection';
 import BudgetsSection from './components/BudgetsSection';
 import CalendarSection from './components/CalendarSection';
 import CashflowSection from './components/CashflowSection';
@@ -125,6 +127,7 @@ export default function App() {
                                 {activeTab === 'workouts' && <WorkoutsSection />}
                                 {activeTab === 'meals' && <MealsSection />}
                                 {activeTab === 'car' && <CarServiceSection />}
+                                {activeTab === 'assets' && <AssetsSection />}
                                 {activeTab === 'tax' && <TaxReliefSection />}
                                 {activeTab === 'budgets' && <BudgetsSection />}
                                 {activeTab === 'recurring' && <SetupSection view="recurring" />}
@@ -132,6 +135,7 @@ export default function App() {
                                 {activeTab === 'interest' && <SetupSection view="interest" />}
                                 {activeTab === 'mealGoals' && <SetupSection view="mealGoals" />}
                                 {activeTab === 'accounts' && <SetupSection view="accounts" />}
+                                {activeTab === 'scheduler' && <SchedulerSection />}
                                 {activeTab === 'trips' && <TripsSection />}
                                 {activeTab === 'profile' && (
                                     <ProfileSection user={user} onUserChange={setUser} />

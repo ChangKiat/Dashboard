@@ -72,7 +72,7 @@ To turn it on:
 2. On the deployed server only, set `SCHEDULER_ENABLED=1`, `SCHEDULER_SECRET` (`openssl rand -hex 32`) and `TELEGRAM_BOT_TOKEN` (the same token as the AI Agent).
 3. If the host sleeps when idle (Render free plan), have something wake it at 9:05 and 21:35. Waking it is enough: the server runs the due jobs as soon as it starts, so a plain `GET /api/health` will do, and the cron service never needs `SCHEDULER_SECRET`.
    - **Use [cron-job.org](https://cron-job.org)** (free, runs on the minute). Create a cron job with the URL `https://<your-app>.onrender.com/api/health`, a custom schedule of `5,35 9,21,22 * * *` and the time zone Asia/Kuala_Lumpur. That covers 9:05 and 21:35 with retries; the extra pings never run a day twice. If cron-job.org reports a timeout, that's fine: Render takes about 30 seconds to wake, longer than cron-job.org waits, and the request still wakes it.
-   - **Keep GitHub Actions as a backup only.** With the repository secrets `DASHBOARD_URL` and `SCHEDULER_SECRET`, [.github/workflows/daily-jobs.yml](.github/workflows/daily-jobs.yml) calls `POST /api/scheduler/run` at 9:05, 10:35, 14:05, 21:35 and 22:35. GitHub starts scheduled runs late, often by hours (on 2026-10-27 the 9:05 run started around 14:00), and a check-in ping that lands after midnight skips that evening.
+   - The GitHub Actions Daily jobs workflow can be run manually with the repository secrets `DASHBOARD_URL` and `SCHEDULER_SECRET`.
 4. Check that `GET /api/health` shows `"scheduler": "on"`.
 
 ## API endpoints
@@ -126,7 +126,7 @@ To turn it on:
 
 Date params use `YYYY-MM-DD`. Defaults to the last 30 days (Asia/Kuala_Lumpur).
 
-The bot and the Dashboard share one database, and its schema and every migration live in [`AI Agent/scripts/`](../AI%20Agent/scripts). A new database runs `init-db.sql`; an existing one runs the missing `migrate-*.sql` files in the order listed in the AI Agent README (step 3, "Upgrading an existing database"). The Car tab requires `AI Agent/scripts/migrate-car-service.sql`. [`scripts/seed-car-service-visits.sql`](scripts/seed-car-service-visits.sql) is an optional seed of past car service visits: run it once, after that migration (a re-run skips visits that already exist).
+The bot and the Dashboard share one database, and its schema and every migration live in [`AI Agent/scripts/`](../AI%20Agent/scripts). A new database runs `init-db.sql`; an existing one runs the missing `migrate-*.sql` files in the order listed in the AI Agent README (step 3, "Upgrading an existing database"). The Car tab requires `AI Agent/scripts/migrate-car-service.sql` followed by `AI Agent/scripts/migrate-car-service-visit-type.sql` and `AI Agent/scripts/migrate-car-repair-odometer.sql`. [`scripts/seed-car-service-visits.sql`](scripts/seed-car-service-visits.sql) is an optional seed of past car service visits: run it once, after that migration (a re-run skips visits that already exist).
 
 ## Expenses tab layout
 
@@ -158,3 +158,19 @@ Details:
 - Daily macros chart (no monthly meal log table)
 - Workout entries include `caloriesBurned` and `fatBurnG` when set via the bot
 - Nutrition targets include `bodyWeightKg` from `user_settings`
+### Configure job times in Dashboard
+
+Open **Organize > Scheduler** to set each job's Malaysia time and on/off state.
+Install `scripts/migrate-scheduler-settings.sql` before using Save. Until that
+migration is installed, the existing 09:00 / 21:30 defaults continue to work.
+Settings persist in the database and are read on each check; no restart is needed.
+`SCHEDULER_ENABLED=1` remains the server master switch, shown on the settings page.
+Disabling a job does not interrupt an in-progress run. Re-enabling bills/interest
+can catch up the existing seven-day window. Completed days are never repeated
+merely because the time changed. On a sleeping host, update external wake-up
+pings to cover the new times too.
+
+Regression checks: `npx tsx server/dailyJobs.ts` and
+`npx tsx scripts/test-scheduler-settings.ts` (the latter requires local Postgres
+on port 5433, read from `DEV_DATABASE_URL`, and uses a disposable schema with
+synthetic data only).

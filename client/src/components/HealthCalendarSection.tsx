@@ -10,7 +10,7 @@ import SummaryCard from './SummaryCard';
 /** Month calendar of workouts and meals, with the picked day's entries beside it. */
 export default function HealthCalendarSection() {
     const { month, setMonth } = useMonth();
-    const { data, stats, loading, error, reload } = useHealthData(month);
+    const { data, stats, loading, error, reload } = useHealthData(month, { exerciseStats: false });
     const [pickedDate, setPickedDate] = useState('');
 
     if (loading) return <section className="panel"><p className="muted">Loading health calendar…</p></section>;

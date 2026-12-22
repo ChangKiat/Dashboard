@@ -9,6 +9,7 @@ export type TabId =
     | 'workouts'
     | 'meals'
     | 'car'
+    | 'assets'
     | 'tax'
     | 'budgets'
     | 'recurring'
@@ -17,16 +18,17 @@ export type TabId =
     | 'mealGoals'
     | 'accounts'
     | 'trips'
+    | 'scheduler'
     | 'profile';
 
 const STORAGE_KEY = 'dashboard-active-tab';
 
 /** Sidebar groups, top to bottom. A null label means no heading. */
 export const TAB_GROUPS: { label: string | null; tabs: TabId[] }[] = [
-    { label: null, tabs: ['cashflow', 'calendar', 'variable', 'car', 'tax'] },
+    { label: null, tabs: ['cashflow', 'calendar', 'variable', 'car', 'assets', 'tax'] },
     { label: 'Health', tabs: ['health', 'healthCalendar', 'workouts', 'meals'] },
     { label: 'Planning', tabs: ['budgets', 'recurring', 'loans', 'interest', 'mealGoals'] },
-    { label: 'Organize', tabs: ['accounts', 'trips'] },
+    { label: 'Organize', tabs: ['accounts', 'trips', 'scheduler'] },
     { label: 'You', tabs: ['profile'] },
 ];
 
@@ -59,6 +61,7 @@ export const TAB_LABELS: Record<TabId, string> = {
     workouts: 'Workouts',
     meals: 'Meals',
     car: 'Car',
+    assets: 'Assets',
     tax: 'Tax Relief',
     budgets: 'Budgets',
     recurring: 'Recurring',
@@ -68,6 +71,7 @@ export const TAB_LABELS: Record<TabId, string> = {
     accounts: 'Accounts',
     trips: 'Trips',
     profile: 'Profile',
+    scheduler: 'Scheduler',
 };
 
 export const TAB_SUBTITLES: Record<TabId, string> = {
@@ -79,6 +83,7 @@ export const TAB_SUBTITLES: Record<TabId, string> = {
     workouts: 'Sessions, lifts and personal records',
     meals: 'Calories and protein against your targets',
     car: 'Service visits and maintenance costs',
+    assets: 'What you own, when you bought it and what it’s worth',
     tax: 'Claims toward this year’s tax relief',
     budgets: 'A monthly limit for each spending category',
     recurring: 'Bills and subscriptions that repeat',
@@ -88,6 +93,7 @@ export const TAB_SUBTITLES: Record<TabId, string> = {
     accounts: 'Balances and activity for your accounts, cards and investments',
     trips: 'What each trip cost, in money and workdays',
     profile: 'Your account and Telegram connection',
+    scheduler: 'Choose when your daily jobs run',
 };
 
 export function useSectionTab() {

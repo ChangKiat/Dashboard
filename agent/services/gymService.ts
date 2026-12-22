@@ -1,4 +1,4 @@
-import { and, eq, desc } from 'drizzle-orm';
+import { and, eq, desc, gte, lte } from 'drizzle-orm';
 import { requireDb } from '../db/client';
 import { workouts } from '../db/schema';
 
@@ -412,17 +412,17 @@ export async function getWorkoutHistory(
     const rows = await db
         .select()
         .from(workouts)
-        .where(eq(workouts.telegramUserId, telegramUserId))
+        .where(
+            and(
+                eq(workouts.telegramUserId, telegramUserId),
+                startDate ? gte(workouts.date, startDate) : undefined,
+                endDate ? lte(workouts.date, endDate) : undefined
+            )
+        )
         .orderBy(desc(workouts.date), desc(workouts.id));
 
     return rows
-        .filter((row) => {
-            if (startDate && row.date < startDate) return false;
-            if (endDate && row.date > endDate) return false;
-            if (exercise && !row.exercise.toLowerCase().includes(exercise.toLowerCase()))
-                return false;
-            return true;
-        })
+        .filter((row) => !exercise || row.exercise.toLowerCase().includes(exercise.toLowerCase()))
         .map(mapRowToExercise);
 }
 

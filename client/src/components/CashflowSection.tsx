@@ -1,3 +1,4 @@
+import YearlyPdfButton from './YearlyPdfButton';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DailyCashflowPoint, ExpenseOverviewResponse, MonthlyCashflowPoint } from '../api';
@@ -46,6 +47,9 @@ export default function CashflowSection() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const fingerprintRef = useRef<string | null>(null);
+    const viewKey = `${period}:${periodEndMonth}`;
+    const shownViewRef = useRef(viewKey);
+    shownViewRef.current = viewKey;
 
     const loadData = useCallback(async () => {
         const dates = period === 'month' ? undefined : periodRange(period, periodEndMonth);
@@ -55,13 +59,22 @@ export default function CashflowSection() {
             period === 'month' ? null : fetchMonthlyCashflow(chart.end, chart.count),
             period === 'month' ? fetchDailyCashflow(periodEndMonth) : null,
         ]);
+        // A slow response for a period the user has since left must not replace the current one.
+        const isCurrent = () => shownViewRef.current === viewKey;
+        if (!isCurrent()) return;
         setData(overviewRes);
         setMonthlySeries(monthlyRes?.series ?? []);
         setDailySeries(dailyRes?.series ?? []);
 
-        const status = await fetchSyncStatus(periodEndMonth, 'expenses');
-        fingerprintRef.current = status.fingerprint;
-    }, [period, periodEndMonth]);
+        // Not awaited, so the page shows as soon as its data is in. If this fails, '' makes the
+        // next poll reload and try again.
+        void fetchSyncStatus(periodEndMonth, 'expenses')
+            .then((status) => status.fingerprint)
+            .catch(() => '')
+            .then((fingerprint) => {
+                if (isCurrent()) fingerprintRef.current = fingerprint;
+            });
+    }, [period, periodEndMonth, viewKey]);
 
     useEffect(() => {
         let cancelled = false;
@@ -82,10 +95,11 @@ export default function CashflowSection() {
 
     const handleChanged = useCallback(() => {
         loadData().catch((err) => {
+            if (shownViewRef.current !== viewKey) return;
             setError(err instanceof Error ? err.message : 'Failed to refresh');
         });
         void refreshAccounts();
-    }, [loadData, refreshAccounts]);
+    }, [loadData, refreshAccounts, viewKey]);
 
     useEffect(() => {
         applyDueFixedContributions()
@@ -162,6 +176,7 @@ export default function CashflowSection() {
                     firstDataMonth={firstDataMonth}
                     allEndMonth={periodEndMonth}
                 />
+                <YearlyPdfButton month={periodEndMonth} disabled={loading || !!error} />
             </div>
         </div>
     );
