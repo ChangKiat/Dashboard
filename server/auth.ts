@@ -1,5 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { runAsUser } from '../agent/db/owner';
+import { ensureFinanceCaches } from './financeCaches';
 import { getUserByEmail, hasDataAccess, type User } from './users';
 
 export const SESSION_COOKIE = 'dashboard_session';
@@ -161,11 +163,24 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     next();
 }
 
-/** After requireAuth, on every route that serves dashboard data (see hasDataAccess). */
-export function requireDataAccess(_req: Request, res: Response, next: NextFunction): void {
-    if (hasDataAccess(currentUser(res))) {
-        next();
+/**
+ * After requireAuth, on every route that serves dashboard data (see hasDataAccess). The route then
+ * runs with the signed-in account as the current user, which every scoped query needs.
+ */
+export function requireDataAccess(_req: Request, res: Response, next: NextFunction): Promise<void> | void {
+    const user = currentUser(res);
+    if (!hasDataAccess(user)) {
+        res.status(403).json({ error: 'This account cannot open the dashboard data yet' });
         return;
     }
-    res.status(403).json({ error: 'This account cannot open the dashboard data yet' });
+    return runAsUser(user.id, async () => {
+        try {
+            await ensureFinanceCaches();
+        } catch (error) {
+            console.error('Could not load accounts and categories:', error);
+            res.status(503).json({ error: 'Could not load your accounts and categories. Try again in a minute.' });
+            return;
+        }
+        next();
+    });
 }

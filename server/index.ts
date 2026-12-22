@@ -7,8 +7,6 @@ config({ path: resolve(__dirname, '../.env') });
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
-import { loadExpenseCategories } from '../agent/config/expenseCategories';
-import { loadPaymentAccounts } from '../agent/config/paymentMethods';
 import { requireAuth, requireDataAccess } from './auth';
 import authRouter from './routes/auth';
 import profileRouter from './routes/profile';
@@ -26,6 +24,7 @@ import taxReliefRouter from './routes/taxRelief';
 import assetsRouter from './routes/assets';
 import schedulerRouter from './routes/scheduler';
 import { isSchedulerEnabled, startScheduler } from './dailyJobs';
+import { findOwnerUser } from './users';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
@@ -75,8 +74,10 @@ if (existsSync(clientDist)) {
     });
 }
 
-Promise.all([loadExpenseCategories(), loadPaymentAccounts()])
-    .then(() => {
+// Checks that the database answers and has the users table before taking requests.
+findOwnerUser()
+    .then((owner) => {
+        if (!owner) console.warn('No account is linked to TELEGRAM_USER_ID yet: sign in with an AUTH_ALLOWED_EMAILS account.');
         const server = app.listen(PORT, () => {
             console.log(`Dashboard API running at http://localhost:${PORT}`);
             startScheduler();

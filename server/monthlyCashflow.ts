@@ -1,4 +1,5 @@
 import { requireDb } from '../agent/db/client';
+import { ownedBy } from '../agent/db/owner';
 import { expenses, incomes } from '../agent/db/schema';
 import { addFundRepaymentsToExchanges, isTripFundSpend } from '../agent/services/expenseService';
 import { isAccountTransferCategory, parseStoredTransferFee } from '../agent/services/incomeService';
@@ -39,7 +40,7 @@ export function monthsEndingAt(month: string, count: number): string[] {
 async function cashflowBuckets(keys: string[], keyFor: (isoDate: string) => string) {
     const db = requireDb();
     const [expenseRows, incomeRows] = await Promise.all([
-        db.select().from(expenses),
+        db.select().from(expenses).where(ownedBy(expenses)),
         db.select().from(incomes),
     ]);
 

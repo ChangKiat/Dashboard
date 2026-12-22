@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { desc } from 'drizzle-orm';
 import { requireDb } from '../../agent/db/client';
+import { ownedBy } from '../../agent/db/owner';
 import { expenses, incomes } from '../../agent/db/schema';
 import {
     accrueFdInterest,
@@ -47,7 +48,7 @@ async function loadCashBalance(accountId: number): Promise<number> {
     if (!account) throw new Error('Account not found');
     const db = requireDb();
     const [expenseRows, incomeRows, investedExpenseIds] = await Promise.all([
-        db.select().from(expenses).orderBy(desc(expenses.date), desc(expenses.id)),
+        db.select().from(expenses).where(ownedBy(expenses)).orderBy(desc(expenses.date), desc(expenses.id)),
         db.select().from(incomes).orderBy(desc(incomes.date), desc(incomes.id)),
         listInvestedExpenseIds(),
     ]);

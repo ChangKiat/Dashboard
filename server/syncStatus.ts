@@ -1,5 +1,6 @@
 import { and, count, eq, gte, lte, max } from 'drizzle-orm';
 import { requireDb } from '../agent/db/client';
+import { ownedBy } from '../agent/db/owner';
 import {
     bodyWeightLogs,
     expenses,
@@ -21,7 +22,7 @@ function stat(countVal: number | null, maxId: number | null): string {
 
 export async function getExpensesSyncFingerprint(month: string): Promise<string> {
     const { start, end } = parseMonth(month);
-    const dateRange = and(gte(expenses.date, start), lte(expenses.date, end));
+    const dateRange = and(ownedBy(expenses), gte(expenses.date, start), lte(expenses.date, end));
     const incomeDateRange = and(gte(incomes.date, start), lte(incomes.date, end));
 
     const db = requireDb();

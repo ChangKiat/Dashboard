@@ -55,6 +55,14 @@ export async function getUserByEmail(email: string, opts: { fresh?: boolean } = 
     return user;
 }
 
+/** The account linked to TELEGRAM_USER_ID: whose data the daily jobs work on. */
+export async function findOwnerUser(): Promise<User | null> {
+    const ownerId = ownerTelegramUserId();
+    if (ownerId === null) return null;
+    const [user] = await requireDb().select().from(users).where(eq(users.telegramUserId, ownerId)).limit(1);
+    return user ?? null;
+}
+
 /** Called on a verified Google sign-in: the first one creates the account. */
 export async function findOrCreateUser(email: string): Promise<User> {
     const existing = await getUserByEmail(email, { fresh: true });

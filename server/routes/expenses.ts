@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { requireDb } from '../../agent/db/client';
+import { ownedBy } from '../../agent/db/owner';
 import { expenses, fixedExpenses } from '../../agent/db/schema';
 import {
     addFixedExpense,
@@ -438,7 +439,7 @@ router.get('/daily', async (req, res) => {
         const rows = await db
             .select()
             .from(expenses)
-            .where(and(gte(expenses.date, start), lte(expenses.date, end)));
+            .where(and(ownedBy(expenses), gte(expenses.date, start), lte(expenses.date, end)));
 
         const reimbursedByExpenseId = await getSpendingReimbursements(rows);
         const grouped = groupExpensesByDateNet(rows, reimbursedByExpenseId);
@@ -467,7 +468,7 @@ router.get('/transactions', async (req, res) => {
         const rows = await db
             .select()
             .from(expenses)
-            .where(and(gte(expenses.date, start), lte(expenses.date, end)))
+            .where(and(ownedBy(expenses), gte(expenses.date, start), lte(expenses.date, end)))
             .orderBy(desc(expenses.date), desc(expenses.id));
 
         const expenseIds = rows.map((r) => r.id);
@@ -887,7 +888,7 @@ router.patch('/transactions/:id', async (req, res) => {
         }
 
         const db = requireDb();
-        const [beforeUpdate] = await db.select().from(expenses).where(eq(expenses.id, id)).limit(1);
+        const [beforeUpdate] = await db.select().from(expenses).where(and(ownedBy(expenses), eq(expenses.id, id))).limit(1);
         if (!beforeUpdate) return res.status(404).json({ error: 'Expense not found' });
 
         if (fields.tripId !== undefined && beforeUpdate.tripLeg != null) {
@@ -943,7 +944,7 @@ router.patch('/transactions/:id', async (req, res) => {
             if (!ok) return res.status(404).json({ error: 'Expense not found' });
         }
 
-        const [updated] = await db.select().from(expenses).where(eq(expenses.id, id)).limit(1);
+        const [updated] = await db.select().from(expenses).where(and(ownedBy(expenses), eq(expenses.id, id))).limit(1);
         if (!updated) return res.status(404).json({ error: 'Expense not found' });
 
         const category = updated.category;
@@ -1044,7 +1045,7 @@ router.post('/fixed/:id/confirm/:charge', async (req, res) => {
     if (!id || !charge || !isPositiveNumber(amount)) return res.status(400).json({ error: 'Enter a positive RM amount' });
     const confirmed = await requireDb().transaction(async tx => {
         const [row] = await tx.update(expenses).set({ amount: String(amount), chargeConfirmed: true })
-            .where(and(eq(expenses.id, charge), eq(expenses.recurringId, id), eq(expenses.chargeConfirmed, false))).returning({ id: expenses.id });
+            .where(and(ownedBy(expenses), eq(expenses.id, charge), eq(expenses.recurringId, id), eq(expenses.chargeConfirmed, false))).returning({ id: expenses.id });
         if (!row) return false;
         await tx.update(fixedExpenses).set({ amount: String(amount) }).where(eq(fixedExpenses.id, id));
         return true;

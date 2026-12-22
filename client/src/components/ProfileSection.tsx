@@ -113,7 +113,7 @@ export default function ProfileSection({ user, onUserChange }: Props) {
             <ConfirmDialog
                 open={confirmDisconnect}
                 title="Disconnect Telegram?"
-                message="The bot will stop recognising you until you connect again. Nothing you logged is deleted."
+                message="Until you connect again, the bot will not recognise you, your dashboard data will not open, and daily bills and interest will not be logged. Nothing you logged is deleted."
                 confirmLabel="Disconnect"
                 onConfirm={onDisconnect}
                 onCancel={() => setConfirmDisconnect(false)}

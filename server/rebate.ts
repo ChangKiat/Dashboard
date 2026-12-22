@@ -14,6 +14,7 @@ import {
 } from '../agent/services/paymentAccountService';
 import { upsertRebateIncomes } from '../agent/services/incomeService';
 import { requireDb } from '../agent/db/client';
+import { ownedBy } from '../agent/db/owner';
 import { expenses, incomes } from '../agent/db/schema';
 import type { ExpenseRow, IncomeRow } from './accountBalances';
 import { accountPeriodToDateRange, isDateInRange } from './statementPeriod';
@@ -455,7 +456,7 @@ export async function computeAccountRebate(
 
     const db = requireDb();
     const [expenseDbRows, incomeDbRows, accounts] = await Promise.all([
-        db.select().from(expenses),
+        db.select().from(expenses).where(ownedBy(expenses)),
         db.select().from(incomes),
         listActivePaymentAccounts(),
     ]);

@@ -4,6 +4,7 @@ import { integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-co
 import { loadExpenseCategories } from '../agent/config/expenseCategories';
 import { loadPaymentAccounts, resolvePaymentMethod } from '../agent/config/paymentMethods';
 import { requireDb } from '../agent/db/client';
+import { ownedBy, runAsUser } from '../agent/db/owner';
 import { expenses, loanPayments } from '../agent/db/schema';
 import {
     appendExpense,
@@ -25,6 +26,8 @@ import { getInstrumentById } from '../agent/services/investmentPortfolioService'
 import { applyLoanPayment, type AppliedLoanPayment } from '../agent/services/loanService';
 import { runNightlyCheckIn } from './nightlyCheckIn';
 import { sendTelegramReport } from './telegramNotify';
+import { findOwnerUser } from './users';
+import { ensureFinanceCaches } from './financeCaches';
 
 /**
  * The daily jobs: the 9am fixed bills and interest accrual that used to be node-cron jobs in the
@@ -165,7 +168,7 @@ function dayLabel(date: string, today: string): string {
 async function findLoggedBillExpense(exp: DueFixedExpense): Promise<number | null> {
     if (exp.billingPrice) {
         const [logged] = await requireDb().select({ id: expenses.id }).from(expenses)
-            .where(and(eq(expenses.recurringId, exp.id), eq(expenses.date, exp.date)));
+            .where(and(ownedBy(expenses), eq(expenses.recurringId, exp.id), eq(expenses.date, exp.date)));
         return logged?.id ?? null;
     }
     const [row] = await requireDb()
@@ -174,6 +177,7 @@ async function findLoggedBillExpense(exp: DueFixedExpense): Promise<number | nul
         .leftJoin(loanPayments, eq(loanPayments.expenseId, expenses.id))
         .where(
             and(
+                ownedBy(expenses),
                 exp.loan ? like(expenses.date, `${exp.date.slice(0, 7)}-%`) : eq(expenses.date, exp.date),
                 eq(expenses.category, exp.category),
                 sql`lower(trim(${expenses.description})) = ${exp.description.trim().toLowerCase()}`,
@@ -586,13 +590,45 @@ async function runDueJobsOnce(triggeredBy: string): Promise<JobRunResult[]> {
     return results;
 }
 
+let lastPausedAlertAt = 0;
+
+/** No job can run at all: fixed bills and interest would stop unnoticed. At most one alert an hour. */
+async function reportJobsPaused(reason: string): Promise<void> {
+    console.error('Scheduler: no jobs run:', reason);
+    if (Date.now() - lastPausedAlertAt < 60 * 60_000) return;
+    lastPausedAlertAt = Date.now();
+    await sendTelegramReport(`🚨 *Daily jobs are paused*\n${escapeMarkdown(reason)}\nBills and interest from the last ${CATCH_UP_DAYS} days are logged once this is fixed.`);
+}
+
+/**
+ * The ledger, the settings and the Telegram reports are still one set for the whole server, so the
+ * jobs work on the owner's data only (MULTI_USER.md).
+ */
+async function runDueJobsAsOwner(triggeredBy: string): Promise<JobRunResult[]> {
+    try {
+        const owner = await findOwnerUser();
+        if (!owner) {
+            await reportJobsPaused('Your Dashboard account is not connected to Telegram. Connect it again in your profile.');
+            return [];
+        }
+        return await runAsUser(owner.id, async () => {
+            // Never log a bill with nothing loaded: its category would become "Other".
+            await ensureFinanceCaches();
+            return runDueJobsOnce(triggeredBy);
+        });
+    } catch (error) {
+        await reportJobsPaused(errorText(error));
+        return [];
+    }
+}
+
 let inFlight: Promise<JobRunResult[]> | null = null;
 
 /** Runs every job that is due and not yet done. Never throws; concurrent callers share one run. */
 export function runDueJobs(triggeredBy: string): Promise<JobRunResult[]> {
     if (!isSchedulerEnabled()) return Promise.resolve([]);
     if (!inFlight) {
-        inFlight = runDueJobsOnce(triggeredBy).finally(() => {
+        inFlight = runDueJobsAsOwner(triggeredBy).finally(() => {
             inFlight = null;
         });
     }
