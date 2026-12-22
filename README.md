@@ -22,18 +22,20 @@ For a fuller product/architecture summary, see [docs/PROJECT_OVERVIEW.md](docs/P
 
 ## Google sign-in
 
-The dashboard opens only for the Google accounts listed in `AUTH_ALLOWED_EMAILS`. Anyone else who signs in with Google is sent back to the login screen. Sessions last 14 days, and removing an email from the list ends its sessions at once.
+Anyone who gets past Google can create an account, but only the account linked to `TELEGRAM_USER_ID` can open the data. Everyone else sees just their profile page. `AUTH_ALLOWED_EMAILS` only decides which email gets that link automatically on its first sign-in, and only the first listed one to sign in gets it.
+
+Sessions last 14 days. Removing an email from `AUTH_ALLOWED_EMAILS` does **not** revoke access. To revoke it, remove the email from the list and then disconnect Telegram on the profile page, or clear `telegram_user_id` on its `users` row. Changing `AUTH_SESSION_SECRET` signs everyone out.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), pick a project (the one with the bot's Calendar service account works) and open **Google Auth Platform** (search for it; **APIs & Services → OAuth consent screen** opens it too). If it isn't set up yet, click **Get started**, enter an app name and your email, and pick **External** for the audience. A personal Gmail account can only pick External.
 2. **Branding**: the **App name** is what Google's sign-in page shows ("to continue to …"), so name it something like Personal Dashboard.
-3. **Audience**: leave **Publishing status** on **Testing**, and add your Google account under **Test users → + Add users**. While it's in Testing, only test users get past Google, on top of the email list.
+3. **Audience**: leave **Publishing status** on **Testing**, and add your Google account under **Test users → + Add users**. While it's in Testing, only test users get past Google, so only they can create an account.
 4. **Clients → + Create client**, application type **Web application**. Under **Authorized redirect URIs** add:
    - `http://localhost:5173/api/auth/google/callback` (development)
    - `https://<your-app>.onrender.com/api/auth/google/callback` (deployed)
 
    Click **Create** and copy the client secret right away: the console shows it only once. If you lose it, open the client and add a new secret.
 5. Put the client ID and secret in `.env` and on Render as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Set `GOOGLE_REDIRECT_URI` to the redirect URI for that place: the localhost one in `.env`, the Render one on Render.
-6. Set `AUTH_ALLOWED_EMAILS` to your Google email (comma-separated for more than one) and `AUTH_SESSION_SECRET` to the output of `openssl rand -hex 32`.
+6. Set `AUTH_ALLOWED_EMAILS` to your Google email (the owner's account) and `AUTH_SESSION_SECRET` to the output of `openssl rand -hex 32`.
 
 **Data Access** needs nothing added: sign-in asks Google only for your email (`openid email`).
 

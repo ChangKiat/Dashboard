@@ -21,3 +21,14 @@ CREATE TABLE IF NOT EXISTS tax_relief_receipts (
 
 CREATE INDEX IF NOT EXISTS tax_relief_claims_year_idx ON tax_relief_claims (year);
 CREATE INDEX IF NOT EXISTS tax_relief_receipts_claim_id_idx ON tax_relief_receipts (claim_id);
+
+-- Row owner, once multi-user accounts exist (AI Agent/scripts/migrate-users.sql).
+DO $$
+BEGIN
+    IF to_regclass('users') IS NOT NULL THEN
+        ALTER TABLE tax_relief_claims ADD COLUMN IF NOT EXISTS user_id integer REFERENCES users(id);
+        CREATE INDEX IF NOT EXISTS tax_relief_claims_user_id_idx ON tax_relief_claims (user_id);
+        ALTER TABLE tax_relief_receipts ADD COLUMN IF NOT EXISTS user_id integer REFERENCES users(id);
+        CREATE INDEX IF NOT EXISTS tax_relief_receipts_user_id_idx ON tax_relief_receipts (user_id);
+    END IF;
+END $$;

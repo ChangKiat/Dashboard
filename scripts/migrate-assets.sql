@@ -16,3 +16,12 @@ CREATE TABLE IF NOT EXISTS assets (
 
 ALTER TABLE assets ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'sold', 'broken'));
+
+-- Row owner, once multi-user accounts exist (AI Agent/scripts/migrate-users.sql).
+DO $$
+BEGIN
+    IF to_regclass('users') IS NOT NULL THEN
+        ALTER TABLE assets ADD COLUMN IF NOT EXISTS user_id integer REFERENCES users(id);
+        CREATE INDEX IF NOT EXISTS assets_user_id_idx ON assets (user_id);
+    END IF;
+END $$;

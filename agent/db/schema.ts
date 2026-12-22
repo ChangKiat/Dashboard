@@ -335,6 +335,7 @@ export const users = pgTable('users', {
 
 export const taxReliefDocuments = pgTable('tax_relief_documents', {
     id: serial('id').primaryKey(),
+    userId: integer('user_id').references(() => users.id),
     ownerEmail: text('owner_email').notNull(),
     year: integer('year').notNull(),
     kind: text('kind').notNull(),
@@ -345,6 +346,7 @@ export const taxReliefDocuments = pgTable('tax_relief_documents', {
 /** Personal belongings. The picture is a cut-out sticker with a transparent background. */
 export const assets = pgTable('assets', {
     id: serial('id').primaryKey(),
+    userId: integer('user_id').references(() => users.id),
     name: text('name').notNull(),
     category: text('category').notNull(),
     status: text('status', { enum: ['active', 'sold', 'broken'] }).notNull().default('active'),
