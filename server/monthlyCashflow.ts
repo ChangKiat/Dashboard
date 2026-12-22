@@ -41,7 +41,7 @@ async function cashflowBuckets(keys: string[], keyFor: (isoDate: string) => stri
     const db = requireDb();
     const [expenseRows, incomeRows] = await Promise.all([
         db.select().from(expenses).where(ownedBy(expenses)),
-        db.select().from(incomes),
+        db.select().from(incomes).where(ownedBy(incomes)),
     ]);
 
     const totals = new Map(keys.map((key) => [key, { income: 0, spending: 0 }]));

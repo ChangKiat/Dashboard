@@ -1047,7 +1047,7 @@ router.post('/fixed/:id/confirm/:charge', async (req, res) => {
         const [row] = await tx.update(expenses).set({ amount: String(amount), chargeConfirmed: true })
             .where(and(ownedBy(expenses), eq(expenses.id, charge), eq(expenses.recurringId, id), eq(expenses.chargeConfirmed, false))).returning({ id: expenses.id });
         if (!row) return false;
-        await tx.update(fixedExpenses).set({ amount: String(amount) }).where(eq(fixedExpenses.id, id));
+        await tx.update(fixedExpenses).set({ amount: String(amount) }).where(and(ownedBy(fixedExpenses), eq(fixedExpenses.id, id)));
         return true;
     });
     return confirmed ? res.json({ ok: true }) : res.status(409).json({ error: 'Charge already confirmed or unavailable' });

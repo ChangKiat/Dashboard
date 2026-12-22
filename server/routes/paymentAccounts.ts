@@ -60,7 +60,7 @@ async function loadAllTransactions() {
     const db = requireDb();
     const [expenseRows, incomeRows, investedExpenseIds] = await Promise.all([
         db.select().from(expenses).where(ownedBy(expenses)).orderBy(desc(expenses.date), desc(expenses.id)),
-        db.select().from(incomes).orderBy(desc(incomes.date), desc(incomes.id)),
+        db.select().from(incomes).where(ownedBy(incomes)).orderBy(desc(incomes.date), desc(incomes.id)),
         listInvestedExpenseIds(),
     ]);
     return { expenseRows, incomeRows, investedExpenseIds };

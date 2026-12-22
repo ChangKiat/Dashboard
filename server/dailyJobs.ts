@@ -174,7 +174,7 @@ async function findLoggedBillExpense(exp: DueFixedExpense): Promise<number | nul
     const [row] = await requireDb()
         .select({ id: expenses.id })
         .from(expenses)
-        .leftJoin(loanPayments, eq(loanPayments.expenseId, expenses.id))
+        .leftJoin(loanPayments, and(ownedBy(loanPayments), eq(loanPayments.expenseId, expenses.id)))
         .where(
             and(
                 ownedBy(expenses),

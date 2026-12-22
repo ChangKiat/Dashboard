@@ -7,7 +7,7 @@ import {
     setPaymentAccountsCache,
 } from '../config/paymentMethods';
 import { requireDb } from '../db/client';
-import { ownedBy } from '../db/owner';
+import { currentUserId, ownedBy } from '../db/owner';
 import { expenses, incomes, investmentEvents } from '../db/schema';
 import type { PaymentAccount } from './paymentAccountService';
 
@@ -262,6 +262,15 @@ function normalizeIncomePaymentFields(
     };
 }
 
+/** Throws when an income would be linked to an expense that is not the current user's. */
+async function requireOwnExpense(expenseId: number, db: DbExecutor): Promise<void> {
+    const rows = await db
+        .select({ id: expenses.id })
+        .from(expenses)
+        .where(and(ownedBy(expenses), eq(expenses.id, expenseId)));
+    if (rows.length === 0) throw new Error('Expense not found');
+}
+
 export async function appendIncome(
     date: string | undefined,
     amount: number,
@@ -286,9 +295,11 @@ export async function appendIncome(
     const fee = parseTransferFeeValue(transferFee, resolvedCategory);
     const accounts = normalizeIncomePaymentFields(resolvedCategory, paymentMethod, fromPaymentMethod);
     const db = executor ?? requireDb();
+    if (expenseId != null) await requireOwnExpense(expenseId, db);
     const [row] = await db
         .insert(incomes)
         .values({
+            userId: currentUserId(),
             date: formatDateForDb(date),
             amount: String(amount),
             currency: currency || 'MYR',
@@ -310,11 +321,13 @@ export async function appendReimbursements(
     date?: string
 ): Promise<number[]> {
     const db = requireDb();
+    await requireOwnExpense(expenseId, db);
     const resolvedDate = formatDateForDb(date);
     const rows = await db
         .insert(incomes)
         .values(
             items.map((item) => ({
+                userId: currentUserId(),
                 date: resolvedDate,
                 amount: String(item.amount),
                 currency: 'MYR',
@@ -385,13 +398,13 @@ export async function expenseExists(id: number): Promise<boolean> {
 
 export async function incomeExists(id: number): Promise<boolean> {
     const db = requireDb();
-    const rows = await db.select({ id: incomes.id }).from(incomes).where(eq(incomes.id, id));
+    const rows = await db.select({ id: incomes.id }).from(incomes).where(and(ownedBy(incomes), eq(incomes.id, id)));
     return rows.length > 0;
 }
 
 export async function getIncomeById(id: number) {
     const db = requireDb();
-    const rows = await db.select().from(incomes).where(eq(incomes.id, id)).limit(1);
+    const rows = await db.select().from(incomes).where(and(ownedBy(incomes), eq(incomes.id, id))).limit(1);
     const row = rows[0];
     if (!row) return null;
     return {
@@ -449,7 +462,7 @@ export async function getReimbursementsByExpenseIds(
     const rows = await db
         .select()
         .from(incomes)
-        .where(inArray(incomes.expenseId, expenseIds));
+        .where(and(ownedBy(incomes), inArray(incomes.expenseId, expenseIds)));
     return sumReimbursementsByExpenseId(rows);
 }
 
@@ -458,19 +471,19 @@ export async function listIncomes(startDate: string, endDate: string) {
     return db
         .select()
         .from(incomes)
-        .where(and(gte(incomes.date, startDate), lte(incomes.date, endDate)))
+        .where(and(ownedBy(incomes), gte(incomes.date, startDate), lte(incomes.date, endDate)))
         .orderBy(desc(incomes.date), desc(incomes.id));
 }
 
 export async function getIncomesByExpenseId(expenseId: number, executor?: DbExecutor) {
     const db = executor ?? requireDb();
-    return db.select().from(incomes).where(eq(incomes.expenseId, expenseId));
+    return db.select().from(incomes).where(and(ownedBy(incomes), eq(incomes.expenseId, expenseId)));
 }
 
 export async function getIncomesByExpenseIds(expenseIds: number[]) {
     if (expenseIds.length === 0) return [];
     const db = requireDb();
-    return db.select().from(incomes).where(inArray(incomes.expenseId, expenseIds));
+    return db.select().from(incomes).where(and(ownedBy(incomes), inArray(incomes.expenseId, expenseIds)));
 }
 
 export async function updateIncome(
@@ -490,7 +503,7 @@ export async function updateIncome(
     executor?: DbExecutor
 ): Promise<boolean> {
     const db = executor ?? requireDb();
-    const existing = await db.select().from(incomes).where(eq(incomes.id, id));
+    const existing = await db.select().from(incomes).where(and(ownedBy(incomes), eq(incomes.id, id)));
     const current = existing[0];
     if (!current) return false;
 
@@ -507,6 +520,7 @@ export async function updateIncome(
     if (fields.description != null) set.description = fields.description;
     if (fields.source !== undefined) set.source = fields.source;
 
+    if (fields.expenseId != null) await requireOwnExpense(fields.expenseId, db);
     if (fields.expenseId !== undefined) {
         set.expenseId = fields.expenseId;
     } else if (fields.category != null && !isAccountTransferCategory(nextCategory)) {
@@ -529,17 +543,19 @@ export async function updateIncome(
 
     if (Object.keys(set).length === 0) return false;
 
-    const result = await db.update(incomes).set(set).where(eq(incomes.id, id));
+    const result = await db.update(incomes).set(set).where(and(ownedBy(incomes), eq(incomes.id, id)));
     return (result.count ?? 0) > 0;
 }
 
 export async function deleteIncome(id: number): Promise<boolean> {
     const db = requireDb();
+    // Before touching anything linked to it: the id may be another user's income.
+    if (!(await incomeExists(id))) return false;
     await db
         .update(investmentEvents)
         .set({ linkedIncomeId: null })
         .where(eq(investmentEvents.linkedIncomeId, id));
-    const result = await db.delete(incomes).where(eq(incomes.id, id));
+    const result = await db.delete(incomes).where(and(ownedBy(incomes), eq(incomes.id, id)));
     return (result.count ?? 0) > 0;
 }
 
@@ -562,6 +578,7 @@ export async function upsertRebateIncomes(
         .from(incomes)
         .where(
             and(
+                ownedBy(incomes),
                 eq(incomes.rebateAccountId, accountId),
                 eq(incomes.rebatePeriodMonth, periodMonth)
             )
@@ -583,7 +600,7 @@ export async function upsertRebateIncomes(
         const rounded = Math.round(earned * 100) / 100;
 
         if (rounded <= 0) {
-            if (match) await db.delete(incomes).where(eq(incomes.id, match.id));
+            if (match) await db.delete(incomes).where(and(ownedBy(incomes), eq(incomes.id, match.id)));
             continue;
         }
 
@@ -600,9 +617,10 @@ export async function upsertRebateIncomes(
                     paymentMethod,
                     category: 'Cashback',
                 })
-                .where(eq(incomes.id, match.id));
+                .where(and(ownedBy(incomes), eq(incomes.id, match.id)));
         } else {
             await db.insert(incomes).values({
+                userId: currentUserId(),
                 date: periodEndDate,
                 amount: String(rounded),
                 currency: 'MYR',
@@ -622,7 +640,7 @@ export async function deleteIncomesByExpenseId(expenseId: number): Promise<numbe
     const linked = await db
         .select({ id: incomes.id })
         .from(incomes)
-        .where(eq(incomes.expenseId, expenseId));
+        .where(and(ownedBy(incomes), eq(incomes.expenseId, expenseId)));
     const ids = linked.map((row) => row.id);
     if (ids.length > 0) {
         await db
@@ -630,7 +648,7 @@ export async function deleteIncomesByExpenseId(expenseId: number): Promise<numbe
             .set({ linkedIncomeId: null })
             .where(inArray(investmentEvents.linkedIncomeId, ids));
     }
-    const result = await db.delete(incomes).where(eq(incomes.expenseId, expenseId));
+    const result = await db.delete(incomes).where(and(ownedBy(incomes), eq(incomes.expenseId, expenseId)));
     return result.count ?? 0;
 }
 

@@ -23,7 +23,7 @@ function stat(countVal: number | null, maxId: number | null): string {
 export async function getExpensesSyncFingerprint(month: string): Promise<string> {
     const { start, end } = parseMonth(month);
     const dateRange = and(ownedBy(expenses), gte(expenses.date, start), lte(expenses.date, end));
-    const incomeDateRange = and(gte(incomes.date, start), lte(incomes.date, end));
+    const incomeDateRange = and(ownedBy(incomes), gte(incomes.date, start), lte(incomes.date, end));
 
     const db = requireDb();
     const userId = getTelegramUserId();
@@ -40,7 +40,7 @@ export async function getExpensesSyncFingerprint(month: string): Promise<string>
         db
             .select({ count: count(), maxId: max(fixedExpenses.id) })
             .from(fixedExpenses)
-            .where(eq(fixedExpenses.active, true)),
+            .where(and(ownedBy(fixedExpenses), eq(fixedExpenses.active, true))),
         db
             .select({ count: count(), maxId: max(interestSchedules.id) })
             .from(interestSchedules)

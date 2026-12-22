@@ -457,7 +457,7 @@ export async function computeAccountRebate(
     const db = requireDb();
     const [expenseDbRows, incomeDbRows, accounts] = await Promise.all([
         db.select().from(expenses).where(ownedBy(expenses)),
-        db.select().from(incomes),
+        db.select().from(incomes).where(ownedBy(incomes)),
         listActivePaymentAccounts(),
     ]);
 
