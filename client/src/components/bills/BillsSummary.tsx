@@ -1,6 +1,6 @@
 import type { BillsTimeline } from '../../api';
 import { useFormatMYR } from '../../hooks/useAmountVisibility';
-import { isToPay, niceDate, plural, relativeDay, sumBills } from './billsFormat';
+import { cardPaymentsOf, isCardToPay, isToPay, niceDate, plural, relativeDay, sumBills } from './billsFormat';
 
 export default function BillsSummary({ data }: { data: BillsTimeline }) {
     const formatMYR = useFormatMYR();
@@ -13,6 +13,9 @@ export default function BillsSummary({ data }: { data: BillsTimeline }) {
     const nextTotal = sumBills(upcoming.filter((bill) => bill.date === nextDate));
     const salary = data.salary.reduce((sum, row) => sum + row.amount, 0);
     const left = salary - sumBills(data.bills);
+
+    const cards = cardPaymentsOf(data).filter(isCardToPay);
+    const cardTotal = cards.reduce((sum, card) => sum + card.left, 0);
 
     return (
         <section className="bills-card bills-summary" aria-label="Totals for the month">
@@ -35,6 +38,15 @@ export default function BillsSummary({ data }: { data: BillsTimeline }) {
                 <p className="bills-next">
                     Next: <strong>{niceDate(nextDate)}</strong>, <strong>{formatMYR(nextTotal)}</strong>{' '}
                     <span className="bills-sub">({relativeDay(nextDate, data.today)})</span>
+                </p>
+            )}
+            {cards.length > 0 && (
+                <p className="bills-next">
+                    Card payments due this month: <strong>{formatMYR(cardTotal)}</strong>{' '}
+                    <span className="bills-sub">
+                        for {plural(cards.length, 'card')}. Kept apart from the bills, because this spending was already
+                        counted when you bought it.
+                    </span>
                 </p>
             )}
             {salary > 0 && (

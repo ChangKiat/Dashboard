@@ -1,4 +1,4 @@
-import type { BillOccurrence, BillsTimeline, BillStatus } from '../../api';
+import type { BillOccurrence, BillsTimeline, BillStatus, CardStatement } from '../../api';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -6,7 +6,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const STATUS_LABELS: Record<BillStatus, string> = {
     paid: 'Paid',
     confirm: 'Check amount',
-    missing: 'Not logged',
+    missing: 'Not logged or late',
     due: 'Due',
 };
 
@@ -80,9 +80,31 @@ export function sumBills(bills: BillOccurrence[]) {
 }
 
 /** The state a whole day is marked with: the one that needs the user most. */
-export function dayStatus(bills: BillOccurrence[]): BillStatus {
+export function dayStatus(bills: BillOccurrence[], cards: CardStatement[] = []): BillStatus {
     const order: BillStatus[] = ['missing', 'confirm', 'due', 'paid'];
-    return order.find((status) => bills.some((bill) => bill.status === status)) ?? 'paid';
+    const states = [...bills.map((bill) => bill.status), ...cards.map(cardBillStatus)];
+    return order.find((status) => states.includes(status)) ?? 'paid';
+}
+
+/** Card payments worth a row: there is something to pay, or it was paid. */
+export function cardPaymentsOf(data: BillsTimeline) {
+    return data.cardPayments.filter((card) => card.left > 0 || card.paid > 0);
+}
+
+/** An older statement that was not fully paid is over: the rest went on to the next one. */
+export function isCardToPay(card: CardStatement) {
+    return card.left > 0 && card.status !== 'past';
+}
+
+/** What the day costs: what is left to pay, or what was paid. */
+export function cardAmount(card: CardStatement) {
+    return isCardToPay(card) ? card.left : card.paid;
+}
+
+/** The same marks as for bills. */
+export function cardBillStatus(card: CardStatement): BillStatus {
+    if (!isCardToPay(card)) return 'paid';
+    return card.status === 'late' ? 'missing' : 'due';
 }
 
 export function dayId(date: string) {

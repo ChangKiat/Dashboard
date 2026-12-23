@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { ExpenseTransaction, TripWithTotals } from '../api';
 import { createExpenseTransaction, fetchTrips, updateExpenseTransaction } from '../api';
+import type { AddPrefill } from '../hooks/useAddRecord';
 import { usePaymentAccounts } from '../hooks/usePaymentAccounts';
 import { isInvestmentCategory, isOtherCategory, requiresAccountTransfer, resolveOtherAccountFields } from '../utils/expenseCategories';
 import ExpenseCategorySelect from './ExpenseCategorySelect';
@@ -14,6 +15,8 @@ interface Props {
     /** The expense to edit, or null to add one on `defaultDate`. */
     entry: ExpenseTransaction | null;
     defaultDate?: string;
+    /** What a new expense starts with. */
+    prefill?: AddPrefill;
     variableCategories: string[];
     /** Categories already in use, offered in the category picker. */
     usedCategories: string[];
@@ -39,6 +42,7 @@ function tripForDate(trips: TripWithTotals[], date: string): TripWithTotals | nu
 export default function ExpenseRecordModal({
     entry,
     defaultDate,
+    prefill,
     variableCategories,
     usedCategories,
     onClose,
@@ -57,10 +61,10 @@ export default function ExpenseRecordModal({
     const [trips, setTrips] = useState<TripWithTotals[]>([]);
     const [form, setForm] = useState(() => ({
         date: entry?.date ?? defaultDate ?? '',
-        category: entry?.category ?? '',
-        amount: entry ? String(entry.grossAmount ?? entry.amount) : '',
-        description: entry?.description ?? '',
-        paymentMethod: entry?.paymentMethod ?? '',
+        category: entry?.category ?? prefill?.category ?? '',
+        amount: entry ? String(entry.grossAmount ?? entry.amount) : (prefill?.amount ?? ''),
+        description: entry?.description ?? prefill?.description ?? '',
+        paymentMethod: entry?.paymentMethod ?? prefill?.paymentMethod ?? '',
         toInvestmentAccount: entry?.toInvestmentAccount ?? '',
         tripId: entry?.tripId != null ? String(entry.tripId) : '',
     }));

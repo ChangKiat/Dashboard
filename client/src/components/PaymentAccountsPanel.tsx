@@ -20,6 +20,7 @@ import { addDays, dailyValues } from '../utils/accountHistory';
 import { todayInKL } from '../utils/dateRange';
 import { formatCompactMYR } from '../utils/money';
 import { usePaymentAccounts } from '../hooks/usePaymentAccounts';
+import { hashDetail } from '../hooks/useSectionTab';
 import AccountActivityModal from './AccountActivityModal';
 import AccountDetailPanel, { accountTypeLabel } from './AccountDetailPanel';
 import AccountIcon from './AccountIcon';
@@ -58,6 +59,12 @@ function sortByName(accounts: PaymentAccount[]) {
 }
 
 const SPARKLINE_DAYS = 90;
+
+/** #accounts/9 opens that account, and #accounts/9.2026-12 its statement of that month. */
+function linkedAccount() {
+    const match = hashDetail()?.match(/^(\d+)(?:\.(\d{4}-(?:0[1-9]|1[0-2])))?$/);
+    return match ? { id: Number(match[1]), period: match[2] as string | undefined } : null;
+}
 
 function plural(count: number, word: string) {
     return `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -174,7 +181,8 @@ export default function PaymentAccountsPanel({ month, onChanged, formatAmount }:
     const { accounts, loading: accountsLoading, refresh } = usePaymentAccounts();
     const { hidden } = useAmountVisibility();
     const [history, setHistory] = useState<Map<number, AccountBalanceHistory>>(new Map());
-    const [selectedId, setSelectedId] = useState<number | null>(null);
+    const [linked] = useState(linkedAccount);
+    const [selectedId, setSelectedId] = useState<number | null>(linked?.id ?? null);
     const detailRef = useRef<HTMLDivElement>(null);
     const [modalMode, setModalMode] = useState<ModalMode>('closed');
     const [viewingAccount, setViewingAccount] = useState<PaymentAccount | null>(null);
@@ -256,15 +264,21 @@ export default function PaymentAccountsPanel({ month, onChanged, formatAmount }:
 
     const formatAxis = (value: number) => (hidden ? '••' : formatCompactMYR(value));
 
+    /** One column on narrower screens: bring the details into view. */
+    const showDetails = (behavior: ScrollBehavior) => {
+        if (!window.matchMedia('(max-width: 1279px)').matches) return;
+        requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior, block: 'start' }));
+    };
+
     const selectAccount = (account: PaymentAccount) => {
         setSelectedId(account.id);
-        // One column on narrower screens: bring the details into view.
-        if (window.matchMedia('(max-width: 1279px)').matches) {
-            requestAnimationFrame(() =>
-                detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            );
-        }
+        showDetails('smooth');
     };
+
+    const linkReady = linked != null && selected?.id === linked.id;
+    useEffect(() => {
+        if (linkReady) showDetails('auto');
+    }, [linkReady]);
 
     const handleChanged = async () => {
         await refresh();
@@ -484,6 +498,8 @@ export default function PaymentAccountsPanel({ month, onChanged, formatAmount }:
                         onDelete={() => void handleDelete(selected)}
                         onOpenStatement={() => setViewingAccount(selected)}
                         onOpenPortfolio={() => setPortfolioAccount(selected)}
+                        statementPeriod={selected.id === linked?.id ? linked.period : undefined}
+                        onChanged={() => void handleChanged()}
                     />
                 ) : (
                     <section className="card account-detail">

@@ -34,6 +34,9 @@ const OWNED = {
     scheduledJobRuns: 'scheduled_job_runs',
     schedulerSettings: 'scheduler_settings',
     telegramReceipts: 'telegram_receipts',
+    cardDueDays: 'card_due_days',
+    cardStatements: 'card_statements',
+    cardStatementEntries: 'card_statement_entries',
 };
 const READS = new Set(['from', 'innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'update', 'delete']);
 

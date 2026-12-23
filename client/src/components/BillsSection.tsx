@@ -6,7 +6,7 @@ import { useRefreshSignal } from '../hooks/useRefreshSignal';
 import BillsDays from './bills/BillsDays';
 import BillsMonth from './bills/BillsMonth';
 import BillsSummary from './bills/BillsSummary';
-import { canLog, clockTime, isToPay, type BillFilter, type BillResult } from './bills/billsFormat';
+import { canLog, cardPaymentsOf, clockTime, isCardToPay, isToPay, type BillFilter, type BillResult } from './bills/billsFormat';
 import MonthPicker from './MonthPicker';
 import '../bills.css';
 
@@ -16,7 +16,6 @@ const FILTERS: { id: BillFilter; label: string }[] = [
     { id: 'paid', label: 'Paid' },
 ];
 
-// The page links with #recurring, which sets the open tab by itself.
 /** Why there is no pay button on bills to come, and what to do about missed ones. */
 function autoLogNote(data: BillsTimeline) {
     if (!data.autoLog.enabled) return 'Automatic logging is off. Log each bill here once its due date comes.';
@@ -71,6 +70,7 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
     useRefreshSignal(load);
 
     const data = loaded?.month === month ? loaded : null;
+    const cardPayments = data && showCards ? cardPaymentsOf(data) : [];
 
     function changeMonth(next: string) {
         setMonth(next);
@@ -87,7 +87,9 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
 
     function pickDay(date: string) {
         const bills = data?.bills.filter((bill) => bill.date === date) ?? [];
-        if (filter !== 'all' && !bills.some((bill) => (filter === 'topay') === isToPay(bill))) setFilter('all');
+        const cards = cardPayments.filter((card) => card.dueDate === date);
+        const inFilter = [...bills.map(isToPay), ...cards.map(isCardToPay)].some((toPay) => (filter === 'topay') === toPay);
+        if (filter !== 'all' && !inFilter) setFilter('all');
         if (data && date < data.today && bills.every((bill) => bill.status === 'paid')) setShowEarlier(true);
         setPicked({ date });
     }
@@ -98,11 +100,13 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
     );
 
     const counts = data && {
-        all: data.bills.length,
-        topay: data.bills.filter(isToPay).length,
-        paid: data.bills.filter((bill) => !isToPay(bill)).length,
+        all: data.bills.length + cardPayments.length,
+        topay: data.bills.filter(isToPay).length + cardPayments.filter(isCardToPay).length,
+        paid:
+            data.bills.filter((bill) => !isToPay(bill)).length +
+            cardPayments.filter((card) => !isCardToPay(card)).length,
     };
-    const isEmpty = data && data.bills.length + data.statements.length + data.salary.length === 0;
+    const isEmpty = data && data.bills.length + data.statements.length + data.cardPayments.length + data.salary.length === 0;
 
     return (
         <div className="bills">
@@ -146,15 +150,15 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
                 <div className="bills-layout">
                     <div className="bills-side">
                         <BillsSummary data={data} />
-                        <BillsMonth data={data} picked={picked?.date ?? null} onPick={pickDay} />
+                        <BillsMonth data={data} showCards={showCards} picked={picked?.date ?? null} onPick={pickDay} />
                     </div>
                     <div className="bills-main">
-                        {counts.all === 0 ? (
+                        {data.bills.length === 0 ? (
                             <p className="bills-note">
                                 No bills this month. <a href="#recurring">Add a bill</a>
                             </p>
                         ) : (
-                            counts.topay > 0 && <p className="bills-note">{autoLogNote(data)}</p>
+                            data.bills.some(isToPay) && <p className="bills-note">{autoLogNote(data)}</p>
                         )}
                         <div className="bills-filters">
                             <div className="bills-filter-group" role="group" aria-label="Show bills">
@@ -170,14 +174,14 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
                                     </button>
                                 ))}
                             </div>
-                            {filter === 'all' && data.statements.length > 0 && (
+                            {data.statements.length + data.cardPayments.length > 0 && (
                                 <label className="bills-cards-toggle">
                                     <input
                                         type="checkbox"
                                         checked={showCards}
                                         onChange={(e) => setShowCards(e.target.checked)}
                                     />
-                                    Card statements
+                                    Cards
                                 </label>
                             )}
                         </div>

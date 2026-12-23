@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { ExpenseTransaction, IncomeTransaction } from '../api';
 import { createIncomeTransaction, updateIncomeTransaction } from '../api';
+import type { AddPrefill } from '../hooks/useAddRecord';
 import { useFormatMYR } from '../hooks/useAmountVisibility';
 import { buildIncomeCategoryOptions } from '../utils/incomeCategories';
 import IncomeCategorySelect from './IncomeCategorySelect';
@@ -60,6 +61,8 @@ interface Props {
     entry: IncomeTransaction | null;
     kind?: IncomeFormKind;
     defaultDate?: string;
+    /** What a new record starts with. */
+    prefill?: AddPrefill;
     defaultCategory?: string;
     /** Categories already in use, offered in the category picker. */
     usedCategories?: string[];
@@ -75,6 +78,7 @@ export default function IncomeRecordModal({
     entry,
     kind: initialKind = 'any',
     defaultDate = '',
+    prefill,
     defaultCategory = 'Claim',
     usedCategories = [],
     recentExpenses = [],
@@ -87,11 +91,11 @@ export default function IncomeRecordModal({
     const [form, setForm] = useState(() => ({
         date: entry?.date ?? defaultDate,
         category: entry?.category ?? (initialKind === 'transfer' ? ACCOUNT_TRANSFER : defaultCategory),
-        amount: entry ? String(entry.amount) : '',
-        description: entry?.description ?? '',
+        amount: entry ? String(entry.amount) : (prefill?.amount ?? ''),
+        description: entry?.description ?? prefill?.description ?? '',
         source: entry?.source ?? '',
         expenseId: entry?.expenseId != null ? String(entry.expenseId) : '',
-        paymentMethod: entry?.paymentMethod ?? '',
+        paymentMethod: entry?.paymentMethod ?? prefill?.paymentMethod ?? '',
         fromPaymentMethod: entry?.fromPaymentMethod ?? '',
         transferFee:
             entry?.transferFee != null && entry.transferFee > 0 ? formatFeeFieldValue(entry.transferFee) : '',
@@ -99,7 +103,7 @@ export default function IncomeRecordModal({
     // A saved fee stays as it is unless the person asks for the suggestion.
     const savedTransfer = entry?.category === ACCOUNT_TRANSFER;
     const [feeDirty, setFeeDirty] = useState(savedTransfer);
-    const [descriptionDirty, setDescriptionDirty] = useState(entry !== null);
+    const [descriptionDirty, setDescriptionDirty] = useState(entry !== null || prefill?.description != null);
     const [saving, setSaving] = useState(false);
     const [modalError, setModalError] = useState<string | null>(null);
     const [expenseSearchQuery, setExpenseSearchQuery] = useState('');

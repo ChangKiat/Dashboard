@@ -8,6 +8,7 @@ import { todayInKL } from '../utils/dateRange';
 import AccountActivityList from './AccountActivityList';
 import AccountIcon from './AccountIcon';
 import RowActions from './RowActions';
+import CardStatementPanel from './statement/CardStatementPanel';
 
 interface Props {
     account: PaymentAccount;
@@ -17,9 +18,13 @@ interface Props {
     formatAxis: (amount: number) => string;
     onEdit: () => void;
     onDelete: () => void;
-    /** Month view with statement totals, cashback, fixed deposits and Pay off. */
+    /** Month view with totals, cashback and fixed deposits. */
     onOpenStatement: () => void;
     onOpenPortfolio: () => void;
+    /** The card statement a link asked for. */
+    statementPeriod?: string;
+    /** Balances changed. */
+    onChanged: () => void;
 }
 
 function ordinal(n: number) {
@@ -45,7 +50,7 @@ function signed(amount: number, formatAmount: (amount: number) => string) {
 
 /** The picked account: today's figure, its balance over time (or holdings), and every transaction. */
 const AccountDetailPanel = forwardRef<HTMLDivElement, Props>(function AccountDetailPanel(
-    { account, history, formatAmount, formatAxis, onEdit, onDelete, onOpenStatement, onOpenPortfolio },
+    { account, history, formatAmount, formatAxis, onEdit, onDelete, onOpenStatement, onOpenPortfolio, statementPeriod, onChanged },
     ref
 ) {
     const isCredit = account.accountType === 'credit';
@@ -54,6 +59,8 @@ const AccountDetailPanel = forwardRef<HTMLDivElement, Props>(function AccountDet
     const [activity, setActivity] = useState<{ id: number; entries: AccountActivityEntry[] } | null>(null);
     const [holdings, setHoldings] = useState<{ id: number; rows: HoldingPosition[] } | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [cardView, setCardView] = useState<'statement' | 'activity'>('statement');
+    const showStatement = isCredit && cardView === 'statement';
 
     useEffect(() => {
         let cancelled = false;
@@ -141,11 +148,11 @@ const AccountDetailPanel = forwardRef<HTMLDivElement, Props>(function AccountDet
                             <button type="button" className="btn-add" onClick={onOpenPortfolio}>
                                 Portfolio
                             </button>
-                        ) : (
+                        ) : !isCredit || account.rebateConfig?.enabled ? (
                             <button type="button" className="btn-add" onClick={onOpenStatement}>
-                                {isCredit ? 'Statements' : 'Monthly statement'}
+                                {isCredit ? 'Cashback' : 'Monthly statement'}
                             </button>
-                        )}
+                        ) : null}
                         <RowActions onEdit={onEdit} onDelete={onDelete} deleteLabel={account.name} />
                     </div>
                 </div>
@@ -186,7 +193,7 @@ const AccountDetailPanel = forwardRef<HTMLDivElement, Props>(function AccountDet
                             </ul>
                         )}
                     </div>
-                ) : chartData.length >= 2 ? (
+                ) : showStatement ? null : chartData.length >= 2 ? (
                     <div className="account-detail-chart">
                         <BalanceHistoryChart
                             data={chartData}
@@ -203,7 +210,29 @@ const AccountDetailPanel = forwardRef<HTMLDivElement, Props>(function AccountDet
                 ) : null}
             </section>
 
-            {error ? (
+            {isCredit && (
+                <div className="account-views" role="group" aria-label="Show">
+                    <button
+                        type="button"
+                        aria-pressed={cardView === 'statement'}
+                        onClick={() => setCardView('statement')}
+                    >
+                        Statement
+                    </button>
+                    <button type="button" aria-pressed={cardView === 'activity'} onClick={() => setCardView('activity')}>
+                        Activity
+                    </button>
+                </div>
+            )}
+
+            {showStatement ? (
+                <CardStatementPanel
+                    key={account.id}
+                    account={account}
+                    initialPeriod={statementPeriod}
+                    onChanged={onChanged}
+                />
+            ) : error ? (
                 <p className="error">{error}</p>
             ) : entries == null ? (
                 <section className="card account-activity-card">

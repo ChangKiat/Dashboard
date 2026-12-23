@@ -3,11 +3,15 @@ import type { BillOccurrence, BillsTimeline, CardStatement } from '../../api';
 import { useFormatMYR } from '../../hooks/useAmountVisibility';
 import { CardIcon, IncomeIcon } from '../icons';
 import BillRow from './BillRow';
+import CardPaymentRow from './CardPaymentRow';
 import {
     billKey,
     canLog,
+    cardAmount,
+    cardPaymentsOf,
     dayId,
     dayStatus,
+    isCardToPay,
     isToPay,
     niceDate,
     plural,
@@ -23,6 +27,7 @@ interface Day {
     date: string;
     bills: BillOccurrence[];
     statements: CardStatement[];
+    payments: CardStatement[];
     salary: BillsTimeline['salary'];
 }
 
@@ -41,13 +46,18 @@ function groupDays({ data, filter, showCards, results }: Pick<Props, 'data' | 'f
     const days = new Map<string, Day>();
     const at = (date: string) => {
         let day = days.get(date);
-        if (!day) days.set(date, (day = { date, bills: [], statements: [], salary: [] }));
+        if (!day) days.set(date, (day = { date, bills: [], statements: [], payments: [], salary: [] }));
         return day;
     };
     for (const bill of data.bills) {
         // A bill just logged here stays in view, so its message can be read.
         if (filter === 'all' || (filter === 'topay') === isToPay(bill) || results[billKey(bill)]) {
             at(bill.date).bills.push(bill);
+        }
+    }
+    if (showCards) {
+        for (const card of cardPaymentsOf(data)) {
+            if (filter === 'all' || (filter === 'topay') === isCardToPay(card)) at(card.dueDate!).payments.push(card);
         }
     }
     if (filter === 'all') {
@@ -79,7 +89,10 @@ export default function BillsDays(props: Props) {
         isCurrent && filter === 'all'
             ? days.filter(
                   (day) =>
-                      day.date < today && day.bills.every((bill) => bill.status === 'paid' && !results[billKey(bill)])
+                      day.date < today &&
+                      day.bills.every((bill) => bill.status === 'paid' && !results[billKey(bill)]) &&
+                      !day.payments.some(isCardToPay) &&
+                      !day.statements.some(isCardToPay)
               )
             : [];
     const earlierBills = earlier.flatMap((day) => day.bills);
@@ -93,7 +106,7 @@ export default function BillsDays(props: Props) {
                     ? 'Nothing left to pay this month.'
                     : filter === 'paid'
                       ? 'No bills paid yet this month.'
-                      : 'Nothing to show. Turn on card statements to see when they close.'}
+                      : 'Nothing to show. Turn on cards to see when to pay them.'}
             </p>
         );
     }
@@ -134,8 +147,9 @@ export default function BillsDays(props: Props) {
             )}
             {visible.flatMap((day) => {
                 const isToday = day.date === today;
-                const status = day.bills.length > 0 ? dayStatus(day.bills) : 'none';
-                const total = sumBills(day.bills);
+                const toShow = day.bills.length + day.payments.length > 0;
+                const status = toShow ? dayStatus(day.bills, day.payments) : 'none';
+                const total = sumBills(day.bills) + day.payments.reduce((sum, card) => sum + cardAmount(card), 0);
                 const upTo = data.bills.filter((bill) => isToPay(bill) && bill.date <= day.date);
                 const showUpTo =
                     day.date >= today && day.bills.some(isToPay) && upTo.some((bill) => bill.date !== day.date);
@@ -152,7 +166,7 @@ export default function BillsDays(props: Props) {
                                 {weekday(day.date)} {Number(day.date.slice(8))}
                                 <span className="bills-when">{relativeDay(day.date, today)}</span>
                             </h3>
-                            {day.bills.length > 0 && <strong className="bills-day-total">{formatMYR(total)}</strong>}
+                            {toShow && <strong className="bills-day-total">{formatMYR(total)}</strong>}
                         </div>
                         <ul className="bills-card bills-rows">
                             {day.salary.map((row) => (
@@ -178,6 +192,9 @@ export default function BillsDays(props: Props) {
                                     onResult={onResult}
                                 />
                             ))}
+                            {day.payments.map((card) => (
+                                <CardPaymentRow key={`pay-${card.accountId}-${card.period}`} card={card} />
+                            ))}
                             {day.statements.map((card) => (
                                 <li key={`card-${card.accountId}`} className="bills-row bills-row--card">
                                     <div className="bills-row-main">
@@ -186,18 +203,25 @@ export default function BillsDays(props: Props) {
                                         </span>
                                         <div className="bills-row-text">
                                             <span className="bills-name">
-                                                {card.name} statement {card.closed ? 'closed' : 'closes'}
+                                                {card.name} statement {card.status === 'open' ? 'closes' : 'closed'}
                                             </span>
                                             <span className="bills-sub">
-                                                {shortDate(card.periodStart)} to {shortDate(card.closeDate)}. Not part of
-                                                the bill totals.
+                                                {shortDate(card.periodStart)} to {shortDate(card.closeDate)}
+                                                {isCardToPay(card) &&
+                                                    card.status !== 'open' &&
+                                                    (card.dueDate ? `, pay by ${shortDate(card.dueDate)}` : ', not paid yet')}
                                             </span>
                                         </div>
                                         <div className="bills-row-money">
                                             <span className="bills-amount">{formatMYR(card.amount)}</span>
-                                            <span className="bills-sub">{card.closed ? 'spent' : 'spent so far'}</span>
+                                            <span className="bills-sub">{card.status === 'open' ? 'spent so far' : 'spent'}</span>
                                         </div>
                                     </div>
+                                    {card.status !== 'open' && (
+                                        <a className="bills-manage" href={`#accounts/${card.accountId}.${card.period}`}>
+                                            {isCardToPay(card) ? 'Check and pay' : 'See statement'}
+                                        </a>
+                                    )}
                                 </li>
                             ))}
                         </ul>

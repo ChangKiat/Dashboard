@@ -24,11 +24,21 @@ export default function ComingUpCard({ today, until, bills, nextBills }: Props) 
 
     const due = months.flatMap((month) => month.bills).filter((bill) => bill.status === 'due' && inWindow(bill.date));
     const statements = months.flatMap((month) => month.statements).filter((card) => inWindow(card.closeDate));
-    const days = [...new Set([...due.map((bill) => bill.date), ...statements.map((card) => card.closeDate)])]
+    const cards = months
+        .flatMap((month) => month.cardPayments)
+        .filter((card) => card.left > 0 && card.status !== 'past' && inWindow(card.dueDate!));
+    const cardTotal = cards.reduce((total, card) => total + card.left, 0);
+    const dates = [
+        ...due.map((bill) => bill.date),
+        ...cards.map((card) => card.dueDate!),
+        ...statements.map((card) => card.closeDate),
+    ];
+    const days = [...new Set(dates)]
         .sort()
         .map((date) => ({
             date,
             bills: due.filter((bill) => bill.date === date),
+            cards: cards.filter((card) => card.dueDate === date),
             statements: statements.filter((card: CardStatement) => card.closeDate === date),
         }));
 
@@ -39,7 +49,15 @@ export default function ComingUpCard({ today, until, bills, nextBills }: Props) 
                     {due.length > 0 ? (
                         <p className="home-total">
                             <strong>{formatMYR(sum(due))}</strong>{' '}
-                            <span className="home-soft">to pay in the next 14 days</span>
+                            <span className="home-soft">
+                                in bills for the next 14 days
+                                {cards.length > 0 && `, and ${formatMYR(cardTotal)} to pay on cards`}
+                            </span>
+                        </p>
+                    ) : cards.length > 0 ? (
+                        <p className="home-total">
+                            <strong>{formatMYR(cardTotal)}</strong>{' '}
+                            <span className="home-soft">to pay on cards in the next 14 days</span>
                         </p>
                     ) : (
                         <p className="home-empty">No bills to pay in the next 14 days.</p>
@@ -48,7 +66,11 @@ export default function ComingUpCard({ today, until, bills, nextBills }: Props) 
                         <div key={day.date} className="home-day">
                             <h3>
                                 <span>{dayLabel(day.date, today)}</span>
-                                {day.bills.length > 1 && <span>{formatMYR(sum(day.bills))}</span>}
+                                {day.bills.length + day.cards.length > 1 && (
+                                    <span>
+                                        {formatMYR(sum(day.bills) + day.cards.reduce((total, card) => total + card.left, 0))}
+                                    </span>
+                                )}
                             </h3>
                             <ul className="home-lines">
                                 {day.bills.map((bill) => (
@@ -68,6 +90,17 @@ export default function ComingUpCard({ today, until, bills, nextBills }: Props) 
                                         </span>
                                     </li>
                                 ))}
+                                {day.cards.map((card) => (
+                                    <li key={`pay-${card.accountId}`}>
+                                        <a className="home-link" href={`#accounts/${card.accountId}.${card.period}`}>
+                                            Pay {card.name}
+                                        </a>
+                                        <span className="home-amount">
+                                            {card.status === 'open' && 'about '}
+                                            {formatMYR(card.left)}
+                                        </span>
+                                    </li>
+                                ))}
                                 {day.statements.map((card) => (
                                     <li key={`card-${card.accountId}`} className="home-soft">
                                         <span>{card.name} statement closes</span>
@@ -77,9 +110,6 @@ export default function ComingUpCard({ today, until, bills, nextBills }: Props) 
                             </ul>
                         </div>
                     ))}
-                    {statements.length > 0 && (
-                        <p className="home-note">Card statements are not added to the total.</p>
-                    )}
                 </>
             )}
         </HomeCard>

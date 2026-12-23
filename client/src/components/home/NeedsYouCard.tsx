@@ -25,7 +25,7 @@ interface Props {
     tax: CardData<TaxReliefOverview>;
 }
 
-/** Things only the owner can settle: missed bills, then prices to check, then budgets, then receipts. */
+/** Things only the owner can settle: missed bills, then prices to check, then cards to pay, then budgets, then receipts. */
 export default function NeedsYouCard({ bills, lastBills, overview, tax }: Props) {
     const formatMYR = useFormatMYR();
     const [showAll, setShowAll] = useState(false);
@@ -50,6 +50,20 @@ export default function NeedsYouCard({ bills, lastBills, overview, tax }: Props)
             title: `How much was ${bill.description} in RM?`,
             sub: `Charged ${shortDate(bill.paidDate ?? bill.date)}, about ${formatMYR(bill.amount)}`,
             action: 'Enter amount',
+        }));
+    // Each card's latest closed statement, while something is left to pay on it. Late and soonest first.
+    const cards = [...(bills.data?.statements ?? []), ...(lastBills.data?.statements ?? [])]
+        .filter((card) => card.status === 'late' || card.status === 'due')
+        .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || b.left - a.left)
+        .map((card): Item => ({
+            key: `card-${card.accountId}`,
+            tab: 'accounts',
+            on: `${card.accountId}.${card.period}`,
+            title: `${card.name} statement to pay`,
+            sub: `${formatMYR(card.left)}${
+                card.dueDate ? `, ${card.status === 'late' ? 'was due' : 'by'} ${shortDate(card.dueDate)}` : `, closed ${shortDate(card.closeDate)}`
+            }`,
+            action: 'Check and pay',
         }));
     // A category with no budget set is not a warning, so it is left out here.
     const over = (overview.data?.variable ?? [])
@@ -77,7 +91,7 @@ export default function NeedsYouCard({ bills, lastBills, overview, tax }: Props)
               ]
             : [];
 
-    const items = [...missing, ...confirm, ...over, ...receipts];
+    const items = [...missing, ...confirm, ...cards, ...over, ...receipts];
     const shown = showAll ? items : items.slice(0, SHOWN);
     const sources = [bills, lastBills, overview, tax];
     const allLoaded = sources.every((source) => source.data !== null);

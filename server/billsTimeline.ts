@@ -1,5 +1,5 @@
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
-import { displayPaymentMethod, resolvePaymentMethod } from '../agent/config/paymentMethods';
+import { displayPaymentMethod } from '../agent/config/paymentMethods';
 import { resolveCategory } from '../agent/config/expenseCategories';
 import { requireDb } from '../agent/db/client';
 import { ownedBy } from '../agent/db/owner';
@@ -13,11 +13,11 @@ import {
     nextIntervalDueDate,
 } from '../agent/services/fixedSchedule';
 import { computeInstallmentSplit, loanFieldsFromRow } from '../agent/services/loanService';
-import { listActivePaymentAccounts } from '../agent/services/paymentAccountService';
+import { getStatementsInMonth, type CardStatement } from './cardStatements';
 import { hasFixedBillsRunEnded, isSchedulerEnabled, logFixedBill } from './dailyJobs';
 import { parseMonth, todayInKL } from './dateUtils';
 import { loadJobSettings } from './schedulerSettings';
-import { accountPeriodToDateRange } from './statementPeriod';
+import { shiftMonth } from './statementPeriod';
 
 /**
  * paid: its expense is logged. confirm: logged, but a foreign-price charge still needs its RM amount.
@@ -42,17 +42,6 @@ export interface BillOccurrence {
     paidDate: string | null;
 }
 
-export interface CardStatement {
-    accountId: number;
-    name: string;
-    periodStart: string;
-    /** Last day of the statement period. */
-    closeDate: string;
-    /** Purchases less money back (cashback, refunds) in the period; card payments are left out. */
-    amount: number;
-    closed: boolean;
-}
-
 export interface BillsTimeline {
     month: string;
     today: string;
@@ -64,7 +53,10 @@ export interface BillsTimeline {
         ranToday: boolean;
     };
     bills: BillOccurrence[];
+    /** Card statements that close this month. */
     statements: CardStatement[];
+    /** Card statements to be paid this month; only cards with a payment due day. */
+    cardPayments: CardStatement[];
     /** Salary received this month. */
     salary: { id: number; date: string; description: string; amount: number }[];
 }
@@ -184,11 +176,6 @@ function instalment(row: BillRow, remaining: number) {
     });
 }
 
-function shiftMonth(month: string, by: number): string {
-    const [year, monthNum] = month.split('-').map(Number);
-    return new Date(Date.UTC(year, monthNum - 1 + by, 1)).toISOString().slice(0, 7);
-}
-
 const dayInKL = (time: Date) => time.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
 
 export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTimeline> {
@@ -200,7 +187,7 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
     const from = addDays(`${months[0]}-01`, -MATCH_DAYS);
     const to = addDays(parseMonth(months[2]).end, MATCH_DAYS);
 
-    const [billRows, expenseRows, incomeRows, accounts, jobs, ranToday] = await Promise.all([
+    const [billRows, expenseRows, incomeRows, cards, jobs, ranToday] = await Promise.all([
         db.select().from(fixedExpenses).where(and(ownedBy(fixedExpenses), eq(fixedExpenses.active, true))),
         db
             .select()
@@ -210,7 +197,7 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
             .select()
             .from(incomes)
             .where(and(ownedBy(incomes), gte(incomes.date, from), lte(incomes.date, to))),
-        listActivePaymentAccounts(),
+        getStatementsInMonth(month),
         loadJobSettings(),
         hasFixedBillsRunEnded(today),
     ]);
@@ -398,46 +385,13 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
     });
     bills.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 
-    // An expense that put money into another account is also stored as a transfer: count it once.
-    const fundedBy = new Set(
-        incomeRows.flatMap((row) => (row.category === 'Account transfer' && row.fromPaymentMethod ? (row.expenseId ?? []) : []))
-    );
-    const statements = accounts
-        .filter((account) => account.accountType === 'credit' && account.statementDay != null)
-        .map((account): CardStatement => {
-            // The statement that closes in this month: day 1 closes on the last day of the month before.
-            const label = account.statementDay === 1 ? addDays(end, 1).slice(0, 7) : month;
-            const period = accountPeriodToDateRange(account, label);
-            const inPeriod = (date: string) => date >= period.start && date <= period.end;
-            const onCard = (name: string | null) => name != null && resolvePaymentMethod(name) === account.name;
-            const spent = expenseRows
-                .filter((row) => inPeriod(row.date) && onCard(row.paymentMethod))
-                // Paid from trip money, which left the card when it was exchanged.
-                .filter((row) => row.tripLeg !== 'fund' && !fundedBy.has(row.id))
-                .reduce((sum, row) => sum + parseFloat(row.amount), 0);
-            const cashOut = incomeRows
-                .filter((row) => inPeriod(row.date) && onCard(row.fromPaymentMethod))
-                .reduce((sum, row) => sum + parseFloat(row.amount) + parseFloat(row.transferFee ?? '0'), 0);
-            const back = incomeRows
-                .filter((row) => inPeriod(row.date) && onCard(row.paymentMethod) && row.category !== 'Account transfer')
-                .reduce((sum, row) => sum + parseFloat(row.amount), 0);
-            return {
-                accountId: account.id,
-                name: account.name,
-                periodStart: period.start,
-                closeDate: period.end,
-                amount: roundMoney(spent + cashOut - back),
-                closed: period.end < today,
-            };
-        })
-        .sort((a, b) => a.closeDate.localeCompare(b.closeDate) || a.name.localeCompare(b.name));
-
     return {
         month,
         today,
         autoLog,
         bills,
-        statements,
+        statements: cards.closing,
+        cardPayments: cards.due,
         salary: incomeRows
             .filter((row) => row.category === 'Salary' && row.date >= start && row.date <= end)
             .map((row) => ({

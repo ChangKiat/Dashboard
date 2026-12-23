@@ -801,15 +801,126 @@ export interface BillOccurrence {
     paidDate: string | null;
 }
 
+/**
+ * open: still running. due: the latest closed one, not fully paid. late: the same, past its due date.
+ * paid: nothing left to pay. past: an older one that was not fully paid.
+ */
+export type StatementStatus = 'open' | 'due' | 'late' | 'paid' | 'past';
+
 export interface CardStatement {
     accountId: number;
     name: string;
+    /** Month label, YYYY-MM. */
+    period: string;
     periodStart: string;
     /** Last day of the statement period. */
     closeDate: string;
-    /** Purchases less money back in the period; card payments are left out. */
+    /** Null until the card has a payment due day. */
+    dueDate: string | null;
+    status: StatementStatus;
+    /** Logged purchases less money back; card payments are left out. */
     amount: number;
-    closed: boolean;
+    /** The total printed on the bank's statement, once entered. */
+    bankTotal: number | null;
+    paid: number;
+    left: number;
+}
+
+/** A charge is above zero, money coming in below. */
+export interface StatementLine {
+    date: string;
+    description: string;
+    amount: number;
+    ignored?: boolean;
+}
+
+export interface MatchedLine extends StatementLine {
+    state: 'matched' | 'payment' | 'elsewhere' | 'amount' | 'missing' | 'ignored';
+    /** The logged entry it is about. */
+    key: string | null;
+}
+
+export interface StatementEntry {
+    key: string;
+    id: number;
+    type: 'expense' | 'income' | 'transfer_out';
+    date: string;
+    description: string;
+    category: string;
+    amount: number;
+    checked: boolean;
+    /** Put on this statement by hand; its date falls in another one. */
+    moved: boolean;
+    /** The bill of a foreign charge whose RM amount is still an estimate. */
+    confirmBillId: number | null;
+}
+
+export interface StatementPayment {
+    key: string;
+    id: number;
+    date: string;
+    amount: number;
+    from: string | null;
+    moved: boolean;
+}
+
+export interface StatementDetail extends CardStatement {
+    entries: StatementEntry[];
+    payments: StatementPayment[];
+    lines: MatchedLine[];
+    elsewhere: { key: string; date: string; description: string; amount: number; period: string }[];
+}
+
+export interface CardStatementView {
+    statementDay: number | null;
+    dueDay: number | null;
+    today: string;
+    firstPeriod: string | null;
+    openPeriod: string | null;
+    /** The account that last paid this card. */
+    usualAccount: string | null;
+    statement: StatementDetail | null;
+}
+
+/** Without a period: the latest closed statement. */
+export function fetchCardStatement(id: number, period?: string) {
+    return fetchJson<CardStatementView>(`/api/card-statements/${id}${period ? `?period=${period}` : ''}`);
+}
+
+function changeStatement(method: 'PUT' | 'POST', path: string, body: unknown) {
+    return fetchJson<CardStatementView>(`/api/card-statements/${path}`, { method, body: JSON.stringify(body) });
+}
+
+export function saveCardDates(id: number, dates: { statementDay: number; dueDay: number | null }) {
+    return changeStatement('PUT', `${id}/dates`, dates);
+}
+
+export function saveCardStatement(
+    id: number,
+    period: string,
+    fields: { bankTotal?: number | null; lines?: StatementLine[] }
+) {
+    return changeStatement('PUT', `${id}/statement`, { period, ...fields });
+}
+
+export function ignoreStatementLine(id: number, period: string, index: number, ignored: boolean) {
+    return changeStatement('PUT', `${id}/lines/${index}`, { period, ignored });
+}
+
+export function checkStatementEntry(id: number, period: string, key: string, checked: boolean) {
+    return changeStatement('PUT', `${id}/entries`, { period, key, checked });
+}
+
+/** `moveTo` null puts it back where its date falls. Answers with the statement `period`. */
+export function moveStatementEntry(id: number, period: string, key: string, moveTo: string | null) {
+    return changeStatement('PUT', `${id}/entries`, { period, key, moveTo });
+}
+
+export function payCardStatement(
+    id: number,
+    payment: { period: string; date: string; amount: number; from: string }
+) {
+    return changeStatement('POST', `${id}/payments`, payment);
 }
 
 export interface BillsTimeline {
@@ -818,7 +929,10 @@ export interface BillsTimeline {
     /** The daily job that logs each bill on its due date. */
     autoLog: { enabled: boolean; time: string; ranToday: boolean };
     bills: BillOccurrence[];
+    /** Card statements that close this month. */
     statements: CardStatement[];
+    /** Card statements to be paid this month; only cards with a payment due day. */
+    cardPayments: CardStatement[];
     salary: { id: number; date: string; description: string; amount: number }[];
 }
 

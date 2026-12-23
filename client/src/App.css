@@ -843,10 +843,6 @@ div.payment-account-card-main:hover {
   color: var(--text-dim);
 }
 
-.account-activity-payoff-btn {
-  flex-shrink: 0;
-}
-
 .account-activity-header-top .month-picker {
   flex-shrink: 0;
 }

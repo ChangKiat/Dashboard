@@ -44,6 +44,17 @@ export function statementPeriodToDateRange(month: string, statementDay: number):
     return { start, end };
 }
 
+/** The first day `dueDay` of a month comes round after a statement closed. */
+export function dueDateAfter(closeDate: string, dueDay: number): string {
+    const inMonth = (month: string) => {
+        const [year, monthNum] = month.split('-').map(Number);
+        return `${month}-${String(clampDay(year, monthNum, dueDay)).padStart(2, '0')}`;
+    };
+    const month = closeDate.slice(0, 7);
+    const sameMonth = inMonth(month);
+    return sameMonth > closeDate ? sameMonth : inMonth(shiftMonth(month, 1));
+}
+
 export function accountPeriodToDateRange(account: PaymentAccount, month: string): DateRange {
     if (account.accountType === 'credit' && account.statementDay != null) {
         return statementPeriodToDateRange(month, account.statementDay);

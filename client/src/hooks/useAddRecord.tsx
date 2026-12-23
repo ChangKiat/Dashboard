@@ -22,9 +22,17 @@ import '../add-menu.css';
 
 export type AddKind = 'expense' | 'income' | 'transfer';
 
+/** What a new record starts with. */
+export interface AddPrefill {
+    amount?: string;
+    description?: string;
+    category?: string;
+    paymentMethod?: string;
+}
+
 interface AddRecord {
     /** Opens the form for a new record, dated today unless `date` is given. */
-    openAdd: (kind: AddKind, date?: string) => void;
+    openAdd: (kind: AddKind, date?: string, prefill?: AddPrefill) => void;
 }
 
 const AddRecordContext = createContext<AddRecord | null>(null);
@@ -35,14 +43,14 @@ const SAVED_MESSAGE_MS = 3000;
 export function AddRecordProvider({ children }: { children: ReactNode }) {
     const { requestRefresh } = useRefreshControl();
     const { refresh: refreshAccounts } = usePaymentAccounts();
-    const [open, setOpen] = useState<{ kind: AddKind; date: string } | null>(null);
+    const [open, setOpen] = useState<{ kind: AddKind; date: string; prefill?: AddPrefill } | null>(null);
     const [saved, setSaved] = useState(false);
     const openerRef = useRef<HTMLElement | null>(null);
 
-    const openAdd = useCallback((kind: AddKind, date?: string) => {
+    const openAdd = useCallback((kind: AddKind, date?: string, prefill?: AddPrefill) => {
         openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setSaved(false);
-        setOpen({ kind, date: date ?? todayInKL() });
+        setOpen({ kind, date: date ?? todayInKL(), prefill });
     }, []);
     const value = useMemo(() => ({ openAdd }), [openAdd]);
 
@@ -66,7 +74,15 @@ export function AddRecordProvider({ children }: { children: ReactNode }) {
     return (
         <AddRecordContext.Provider value={value}>
             {children}
-            {open && <AddRecordForm kind={open.kind} date={open.date} onClose={close} onSaved={handleSaved} />}
+            {open && (
+                <AddRecordForm
+                    kind={open.kind}
+                    date={open.date}
+                    prefill={open.prefill}
+                    onClose={close}
+                    onSaved={handleSaved}
+                />
+            )}
             <div className="add-status" role="status">
                 {saved && <span className="add-saved">Saved</span>}
             </div>
@@ -83,12 +99,13 @@ export function useAddRecord(): AddRecord {
 interface FormProps {
     kind: AddKind;
     date: string;
+    prefill?: AddPrefill;
     onClose: () => void;
     onSaved: () => void;
 }
 
 /** The form itself opens at once; the category and expense lists fill in when they arrive. */
-function AddRecordForm({ kind, date, onClose, onSaved }: FormProps) {
+function AddRecordForm({ kind, date, prefill, onClose, onSaved }: FormProps) {
     const dialogRef = useRef<HTMLDivElement>(null);
     const [variableCategories, setVariableCategories] = useState<string[]>([]);
     const [recentExpenses, setRecentExpenses] = useState<ExpenseTransaction[]>([]);
@@ -168,6 +185,7 @@ function AddRecordForm({ kind, date, onClose, onSaved }: FormProps) {
                 <ExpenseRecordModal
                     entry={null}
                     defaultDate={date}
+                    prefill={prefill}
                     variableCategories={variableCategories}
                     usedCategories={expenseCategories}
                     onClose={onClose}
@@ -178,7 +196,8 @@ function AddRecordForm({ kind, date, onClose, onSaved }: FormProps) {
                     entry={null}
                     kind={kind}
                     defaultDate={date}
-                    defaultCategory="Salary"
+                    prefill={prefill}
+                    defaultCategory={prefill?.category ?? 'Salary'}
                     usedCategories={incomeCategories}
                     recentExpenses={recentExpenses}
                     onClose={onClose}

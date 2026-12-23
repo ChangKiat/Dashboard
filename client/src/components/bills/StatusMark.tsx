@@ -35,11 +35,11 @@ export default function StatusMark({ status, size = 16 }: { status: BillStatus; 
     );
 }
 
-export function StatusChip({ status }: { status: BillStatus }) {
+export function StatusChip({ status, label }: { status: BillStatus; label?: string }) {
     return (
         <span className={`bills-chip bills-chip--${status}`}>
             <StatusMark status={status} size={14} />
-            {STATUS_LABELS[status]}
+            {label ?? (status === 'missing' ? 'Not logged' : STATUS_LABELS[status])}
         </span>
     );
 }

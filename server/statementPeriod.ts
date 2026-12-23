@@ -2,7 +2,7 @@ import type { PaymentAccount } from '../agent/services/paymentAccountService';
 
 export type DateRange = { start: string; end: string };
 
-function shiftMonth(month: string, delta: number): string {
+export function shiftMonth(month: string, delta: number): string {
     const [yearStr, monthStr] = month.split('-');
     const date = new Date(parseInt(yearStr, 10), parseInt(monthStr, 10) - 1 + delta, 1);
     const y = date.getFullYear();
@@ -27,6 +27,17 @@ function monthToDateRange(month: string): DateRange {
         start: `${month}-01`,
         end: `${month}-${String(lastDay).padStart(2, '0')}`,
     };
+}
+
+/** The first day `dueDay` of a month comes round after a statement closed. */
+export function dueDateAfter(closeDate: string, dueDay: number): string {
+    const inMonth = (month: string) => {
+        const [year, monthNum] = month.split('-').map(Number);
+        return `${month}-${String(clampDay(year, monthNum, dueDay)).padStart(2, '0')}`;
+    };
+    const month = closeDate.slice(0, 7);
+    const sameMonth = inMonth(month);
+    return sameMonth > closeDate ? sameMonth : inMonth(shiftMonth(month, 1));
 }
 
 export function statementPeriodToDateRange(month: string, statementDay: number): DateRange {

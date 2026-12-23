@@ -1,9 +1,5 @@
 import { Router } from 'express';
-import { desc } from 'drizzle-orm';
 import { loadPaymentAccounts } from '../../agent/config/paymentMethods';
-import { requireDb } from '../../agent/db/client';
-import { ownedBy } from '../../agent/db/owner';
-import { expenses, incomes } from '../../agent/db/schema';
 import {
     createPaymentAccount,
     deactivatePaymentAccount,
@@ -18,7 +14,6 @@ import {
     updatePaymentAccount,
 } from '../../agent/services/paymentAccountService';
 import {
-    listInvestedExpenseIds,
     sumFdLockedByAccount,
     sumHoldingsByAccount,
 } from '../../agent/services/investmentPortfolioService';
@@ -29,6 +24,7 @@ import {
 } from '../accountBalances';
 import { parseMonth } from '../dateUtils';
 import { computeAccountRebate, computeAndSyncRebate } from '../rebate';
+import { loadAllTransactions } from '../transactions';
 import { isNonEmptyString, parseIdParam } from '../validation';
 
 function applyFdOverlay<T extends { id: number; accountType: string; balance?: number }>(
@@ -54,16 +50,6 @@ async function refreshPaymentAccountsCache() {
 
 function isNonNegativeNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-async function loadAllTransactions() {
-    const db = requireDb();
-    const [expenseRows, incomeRows, investedExpenseIds] = await Promise.all([
-        db.select().from(expenses).where(ownedBy(expenses)).orderBy(desc(expenses.date), desc(expenses.id)),
-        db.select().from(incomes).where(ownedBy(incomes)).orderBy(desc(incomes.date), desc(incomes.id)),
-        listInvestedExpenseIds(),
-    ]);
-    return { expenseRows, incomeRows, investedExpenseIds };
 }
 
 router.get('/', async (_req, res) => {
