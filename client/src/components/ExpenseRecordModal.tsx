@@ -295,7 +295,7 @@ export default function ExpenseRecordModal({
                     </select>
                     {investmentAccounts.length === 0 && (
                         <span className="muted form-hint">
-                            Add an investment account on the Income tab first.
+                            Add an investment account in Accounts first.
                         </span>
                     )}
                 </div>

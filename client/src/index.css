@@ -42,6 +42,9 @@
   --series-teal: #2f8f8a;
   --series-pink: #c0507f;
   --series-fuchsia: #a54fa8;
+  /* Money in / out side by side: a pair that also works for colour-blind readers */
+  --chart-in: #2f9a78;
+  --chart-out: #3f6fb5;
 
   --radius: 18px;
   --radius-sm: 10px;
@@ -109,6 +112,8 @@
   --series-teal: #2dd4bf;
   --series-pink: #f472b6;
   --series-fuchsia: #e879f9;
+  --chart-in: #1fa67a;
+  --chart-out: #4f8fe0;
 }
 
 * {

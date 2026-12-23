@@ -1,0 +1,213 @@
+/* The Add button, its menu, and the add form it opens from any page. */
+.add-menu-wrap {
+  position: relative;
+}
+
+.add-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* White on the dark theme's accent is too faint to read, so the button is a shade deeper there. */
+:root[data-theme='dark'] .add-button {
+  background: color-mix(in srgb, var(--accent) 80%, var(--bg));
+}
+
+.add-button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.add-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 1;
+  width: 264px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--menu-shadow);
+}
+
+/* The menu is wider than the side menu, so it has to sit above the page beside it. */
+.nav:has(.add-menu) {
+  z-index: 40;
+}
+
+.add-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-choice:hover,
+.add-choice:focus {
+  background: var(--surface-hover);
+}
+
+.add-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.add-choice-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.add-choice-icon--income {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.add-choice-icon--transfer {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.add-choice-text {
+  display: grid;
+  min-width: 0;
+}
+
+.add-choice-label {
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.add-choice-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.add-dialog:focus {
+  outline: none;
+}
+
+.add-dialog .form-field input:not([type='checkbox']),
+.add-dialog .form-field select,
+.add-dialog .btn-primary,
+.add-dialog .btn-secondary {
+  min-height: 44px;
+}
+
+.add-dialog .record-modal {
+  max-height: 90dvh;
+}
+
+.add-move-hint {
+  margin: 0;
+}
+
+.add-move-hint .btn-link {
+  min-height: 44px;
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.add-status {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 110;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.add-saved {
+  display: block;
+  padding: 10px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  box-shadow: var(--menu-shadow);
+  color: var(--text-heading);
+  font-weight: 600;
+  animation: add-saved-fade 3s ease both;
+}
+
+@keyframes add-saved-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  8%,
+  80% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1023px) {
+  .add-button {
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border-radius: 50%;
+    box-shadow: var(--menu-shadow);
+  }
+
+  .add-button-text {
+    display: none;
+  }
+
+  .add-menu {
+    top: auto;
+    bottom: calc(100% + 12px);
+    right: 0;
+    left: auto;
+    max-height: calc(100dvh - 160px);
+    overflow-y: auto;
+  }
+
+  /* Level with the floating button, clear of the bottom menu. */
+  .add-status {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+
+  /* Phones zoom the page in on fields with smaller text. */
+  .add-dialog .form-field input:not([type='checkbox']),
+  .add-dialog .form-field select {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .add-dialog .reimbursement-row {
+    flex-wrap: wrap;
+  }
+
+  .add-dialog .reimbursement-row select {
+    flex-basis: 60%;
+  }
+}

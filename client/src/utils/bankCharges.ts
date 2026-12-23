@@ -14,6 +14,7 @@ export function transferFeesToExpenseEntries(incomes: IncomeTransaction[]): Expe
             return {
                 id: -entry.id,
                 date: entry.date,
+                createdAt: entry.createdAt,
                 amount: entry.transferFee!,
                 category: BANK_CHARGES_CATEGORY,
                 description: `${baseDescription} (transfer fee)${flowLabel}`,

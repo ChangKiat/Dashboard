@@ -13,6 +13,7 @@ export function groupFixedExpensesByCategory(
 export type ExpenseTransactionRow = {
     id: number;
     date: string;
+    createdAt: Date;
     amount: string;
     category: string;
     description: string;
@@ -90,6 +91,7 @@ export function enrichExpenseTransactions(
         return {
             id: row.id,
             date: row.date,
+            createdAt: row.createdAt,
             amount: grossAmount,
             grossAmount,
             reimbursed,
@@ -130,6 +132,7 @@ export function groupExpensesByDate(
 export type IncomeTransactionRow = {
     id: number;
     date: string;
+    createdAt: Date;
     amount: string;
     category: string;
     description: string;
@@ -144,6 +147,7 @@ export function formatIncomeTransactions(rows: IncomeTransactionRow[]) {
     return rows.map((row) => ({
         id: row.id,
         date: row.date,
+        createdAt: row.createdAt,
         amount: parseFloat(row.amount),
         category: row.category,
         description: row.description,

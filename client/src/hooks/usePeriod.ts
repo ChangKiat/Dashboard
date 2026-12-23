@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { DateRange } from '../api';
+import { hashDetail } from './useSectionTab';
 import { formatMonthLabel, shiftMonth } from './useMonth';
 
 export type Period = 'month' | '3m' | '6m' | 'ytd' | 'year' | 'all';
@@ -23,7 +24,10 @@ function isPeriod(value: string | null): value is Period {
 
 /** The Cashflow page's period, remembered in this browser. */
 export function usePeriod() {
-    const [period, setPeriod] = useState<Period>(() => {
+    const [period, setState] = useState<Period>(() => {
+        // A link such as #variable/month opens on that period without changing the remembered one.
+        const linked = hashDetail();
+        if (isPeriod(linked)) return linked;
         try {
             const stored = localStorage.getItem(STORAGE_KEY);
             return isPeriod(stored) ? stored : 'month';
@@ -32,13 +36,14 @@ export function usePeriod() {
         }
     });
 
-    useEffect(() => {
+    const setPeriod = useCallback((next: Period) => {
+        setState(next);
         try {
-            localStorage.setItem(STORAGE_KEY, period);
+            localStorage.setItem(STORAGE_KEY, next);
         } catch {
             // localStorage unavailable
         }
-    }, [period]);
+    }, []);
 
     return { period, setPeriod };
 }

@@ -1,102 +1,42 @@
-import { useEffect, type ReactNode } from 'react';
-import { TAB_GROUPS, TAB_LABELS, type TabId } from '../hooks/useSectionTab';
-import {
-    ActivityIcon,
-    BarsIcon,
-    BoxIcon,
-    CalendarCheckIcon,
-    CalendarIcon,
-    CardIcon,
-    CarIcon,
-    CloseIcon,
-    CoinsIcon,
-    DumbbellIcon,
-    PercentIcon,
-    PieIcon,
-    PlaneIcon,
-    ReceiptIcon,
-    RepeatIcon,
-    TargetIcon,
-    UserIcon,
-    UtensilsIcon,
-    WalletIcon,
-} from './icons';
+import type { ReactNode } from 'react';
+import { SECTIONS, sectionOf, type SectionId, type TabId } from '../hooks/useSectionTab';
+import { ActivityIcon, CardIcon, HomeIcon, ReceiptIcon, SettingsIcon, WalletIcon } from './icons';
 
-const TAB_ICONS: Record<TabId, ReactNode> = {
-    cashflow: <WalletIcon />,
-    calendar: <CalendarIcon />,
-    variable: <BarsIcon />,
-    health: <ActivityIcon />,
-    healthCalendar: <CalendarCheckIcon />,
-    workouts: <DumbbellIcon />,
-    meals: <UtensilsIcon />,
-    car: <CarIcon />,
-    assets: <BoxIcon />,
-    tax: <ReceiptIcon />,
-    budgets: <PieIcon />,
-    recurring: <RepeatIcon />,
-    loans: <CoinsIcon />,
-    interest: <PercentIcon />,
-    mealGoals: <TargetIcon />,
+const SECTION_ICONS: Record<SectionId, ReactNode> = {
+    home: <HomeIcon />,
+    money: <WalletIcon />,
     accounts: <CardIcon />,
-    trips: <PlaneIcon />,
-    profile: <UserIcon />,
-    scheduler: <CalendarCheckIcon />,
+    health: <ActivityIcon />,
+    records: <ReceiptIcon />,
+    settings: <SettingsIcon />,
 };
 
 interface Props {
     active: TabId;
-    onChange: (tab: TabId) => void;
-    /** Drawer state on narrow screens; the sidebar is always shown on wide ones. */
-    open: boolean;
-    onClose: () => void;
+    /** The Add button, first in the menu on wide screens and floating on narrow ones. */
+    addButton: ReactNode;
 }
 
-export default function Sidebar({ active, onChange, open, onClose }: Props) {
-    useEffect(() => {
-        if (!open) return;
-        function onKeyDown(e: KeyboardEvent) {
-            if (e.key === 'Escape') onClose();
-        }
-        document.addEventListener('keydown', onKeyDown);
-        return () => document.removeEventListener('keydown', onKeyDown);
-    }, [open, onClose]);
-
+/** The main menu: down the left side on wide screens, along the bottom on narrow ones. */
+export default function Sidebar({ active, addButton }: Props) {
+    const current = sectionOf(active).id;
     return (
-        <>
-            {open && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
-            <aside id="app-sidebar" className={open ? 'sidebar open' : 'sidebar'}>
-                <div className="sidebar-brand">
-                    <span className="sidebar-brand-name">Personal Dashboard</span>
-                    <button
-                        type="button"
-                        className="icon-btn sidebar-close"
-                        aria-label="Close menu"
-                        onClick={onClose}
+        <aside className="nav">
+            <span className="nav-brand">My dashboard</span>
+            <div className="nav-add">{addButton}</div>
+            <nav className="nav-items" aria-label="Main menu">
+                {SECTIONS.map((section) => (
+                    <a
+                        key={section.id}
+                        href={`#${section.tabs[0]}`}
+                        className={`nav-item nav-item--${section.id}`}
+                        aria-current={current === section.id ? 'page' : undefined}
                     >
-                        <CloseIcon size={18} />
-                    </button>
-                </div>
-                <nav className="sidebar-nav" aria-label="Dashboard sections">
-                    {TAB_GROUPS.map((group) => (
-                        <div key={group.label ?? 'main'} className="sidebar-group">
-                            {group.label && <p className="sidebar-group-label">{group.label}</p>}
-                            {group.tabs.map((tab) => (
-                                <button
-                                    key={tab}
-                                    type="button"
-                                    className={active === tab ? 'sidebar-item active' : 'sidebar-item'}
-                                    aria-current={active === tab ? 'page' : undefined}
-                                    onClick={() => onChange(tab)}
-                                >
-                                    <span className="sidebar-item-icon">{TAB_ICONS[tab]}</span>
-                                    {TAB_LABELS[tab]}
-                                </button>
-                            ))}
-                        </div>
-                    ))}
-                </nav>
-            </aside>
-        </>
+                        {SECTION_ICONS[section.id]}
+                        {section.label}
+                    </a>
+                ))}
+            </nav>
+        </aside>
     );
 }

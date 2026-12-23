@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export type TabId =
+    | 'home'
     | 'cashflow'
     | 'calendar'
     | 'variable'
+    | 'bills'
     | 'health'
     | 'healthCalendar'
     | 'workouts'
@@ -21,91 +23,104 @@ export type TabId =
     | 'scheduler'
     | 'profile';
 
+export type SectionId = 'home' | 'money' | 'accounts' | 'health' | 'records' | 'settings';
+
 const STORAGE_KEY = 'dashboard-active-tab';
 
-/** Sidebar groups, top to bottom. A null label means no heading. */
-export const TAB_GROUPS: { label: string | null; tabs: TabId[] }[] = [
-    { label: null, tabs: ['cashflow', 'calendar', 'variable', 'car', 'assets', 'tax'] },
-    { label: 'Health', tabs: ['health', 'healthCalendar', 'workouts', 'meals'] },
-    { label: 'Planning', tabs: ['budgets', 'recurring', 'loans', 'interest', 'mealGoals'] },
-    { label: 'Organize', tabs: ['accounts', 'trips', 'scheduler'] },
-    { label: 'You', tabs: ['profile'] },
+/** The main menu, in order. A section's tabs are the pages listed across its top. */
+export const SECTIONS: { id: SectionId; label: string; tabs: TabId[] }[] = [
+    { id: 'home', label: 'Home', tabs: ['home'] },
+    { id: 'money', label: 'Money', tabs: ['cashflow', 'calendar', 'variable', 'bills', 'budgets'] },
+    { id: 'accounts', label: 'Accounts', tabs: ['accounts', 'loans', 'interest'] },
+    { id: 'health', label: 'Health', tabs: ['health', 'healthCalendar', 'workouts', 'meals', 'mealGoals'] },
+    { id: 'records', label: 'Records', tabs: ['trips', 'car', 'assets', 'tax'] },
+    { id: 'settings', label: 'Settings', tabs: ['profile', 'scheduler'] },
 ];
 
-const VALID_TABS: TabId[] = TAB_GROUPS.flatMap((group) => group.tabs);
-
-function readStoredTab(): TabId {
-    try {
-        const stored = sessionStorage.getItem(STORAGE_KEY);
-        if (stored === 'expenses' || stored === 'income') {
-            return 'cashflow';
-        }
-        if (stored === 'setup') {
-            return 'recurring';
-        }
-        if (stored && VALID_TABS.includes(stored as TabId)) {
-            return stored as TabId;
-        }
-    } catch {
-        // sessionStorage unavailable
-    }
-    return 'cashflow';
-}
+/** Pages opened from another page instead of the tabs, and the tab that stays lit for them. */
+const PARENT_TAB: Partial<Record<TabId, TabId>> = { recurring: 'bills' };
 
 export const TAB_LABELS: Record<TabId, string> = {
-    cashflow: 'Cashflow',
+    home: 'Home',
+    cashflow: 'Overview',
     calendar: 'Calendar',
-    variable: 'Variable expenses',
-    health: 'Health',
-    healthCalendar: 'Health calendar',
+    variable: 'Categories',
+    bills: 'Bills',
+    health: 'Overview',
+    healthCalendar: 'Day by day',
     workouts: 'Workouts',
     meals: 'Meals',
     car: 'Car',
-    assets: 'Assets',
-    tax: 'Tax Relief',
+    assets: 'Things I own',
+    tax: 'Tax relief',
     budgets: 'Budgets',
-    recurring: 'Recurring',
+    recurring: 'Manage bills',
     loans: 'Loans',
     interest: 'Interest',
     mealGoals: 'Meal goals',
     accounts: 'Accounts',
     trips: 'Trips',
     profile: 'Profile',
-    scheduler: 'Scheduler',
+    scheduler: 'Daily jobs',
 };
 
-export const TAB_SUBTITLES: Record<TabId, string> = {
-    cashflow: 'Where your money went',
-    calendar: 'Income and spending day by day',
-    variable: 'Spending in each category against its budget',
-    health: 'Weight, training and eating at a glance',
-    healthCalendar: 'Workouts, meals, weight and steps day by day',
-    workouts: 'Sessions, lifts and personal records',
-    meals: 'Calories and protein against your targets',
-    car: 'Service visits and maintenance costs',
-    assets: 'What you own, when you bought it and what it’s worth',
-    tax: 'Claims toward this year’s tax relief',
-    budgets: 'A monthly limit for each spending category',
-    recurring: 'Bills and subscriptions that repeat',
-    loans: 'Loan repayments and their interest',
-    interest: 'Interest your accounts pay you',
-    mealGoals: 'Daily nutrition targets and body stats',
-    accounts: 'Balances and activity for your accounts, cards and investments',
-    trips: 'What each trip cost, in money and workdays',
-    profile: 'Your account and Telegram connection',
-    scheduler: 'Choose when your daily jobs run',
-};
+export function litTab(tab: TabId): TabId {
+    return PARENT_TAB[tab] ?? tab;
+}
 
+export function sectionOf(tab: TabId) {
+    return SECTIONS.find((section) => section.tabs.includes(litTab(tab))) ?? SECTIONS[0];
+}
+
+function asTab(value: string | null): TabId | null {
+    return value && Object.hasOwn(TAB_LABELS, value) ? (value as TabId) : null;
+}
+
+/** The page in the address: "bills" in #bills and in #bills/2026-11. */
+function hashTab(): TabId | null {
+    return asTab(window.location.hash.slice(1).split('/')[0]);
+}
+
+/** What a link says about how to open its page: "2026-11" in #bills/2026-11. */
+export function hashDetail(): string | null {
+    return window.location.hash.split('/')[1] ?? null;
+}
+
+function readTab(): TabId {
+    const fromAddress = hashTab();
+    if (fromAddress) return fromAddress;
+    try {
+        return asTab(sessionStorage.getItem(STORAGE_KEY)) ?? 'home';
+    } catch {
+        return 'home';
+    }
+}
+
+/** The open page, kept in the address (#bills) so Back, reload and bookmarks work. */
 export function useSectionTab() {
-    const [activeTab, setActiveTabState] = useState<TabId>(readStoredTab);
+    const [activeTab, setTab] = useState<TabId>(readTab);
+
+    useEffect(() => {
+        // Opened without a page in the address: add it, or Back would later lead Home instead of here.
+        if (!hashTab()) window.history.replaceState(null, '', `#${readTab()}`);
+        function onHashChange() {
+            setTab(hashTab() ?? 'home');
+            window.scrollTo(0, 0);
+        }
+        window.addEventListener('hashchange', onHashChange);
+        return () => window.removeEventListener('hashchange', onHashChange);
+    }, []);
+
+    useEffect(() => {
+        try {
+            sessionStorage.setItem(STORAGE_KEY, activeTab);
+        } catch {
+            // sessionStorage unavailable
+        }
+    }, [activeTab]);
 
     const setActiveTab = useCallback((tab: TabId) => {
-        setActiveTabState(tab);
-        try {
-            sessionStorage.setItem(STORAGE_KEY, tab);
-        } catch {
-            // ignore
-        }
+        window.location.hash = tab;
     }, []);
 
     return { activeTab, setActiveTab };

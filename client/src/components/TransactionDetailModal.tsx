@@ -202,7 +202,7 @@ export default function TransactionDetailModal({ tx, formatAmount, onClose, onEd
 
             {isTransferFee && (
                 <p className="muted txn-detail-empty">
-                    This is an account-transfer fee. Edit it from the transfer on the Income tab.
+                    This is an account-transfer fee. Edit the transfer in Money, Calendar.
                 </p>
             )}
 

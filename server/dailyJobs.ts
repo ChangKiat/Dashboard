@@ -192,7 +192,7 @@ async function findLoggedBillExpense(exp: DueFixedExpense): Promise<number | nul
 }
 
 const inactiveAccountWarning = (name: string) =>
-    `'${name}' is not an active account: stored as text, fix the bill in Setup`;
+    `'${name}' is not an active account: stored as text, fix the bill (Money > Bills > Manage bills, or Accounts > Loans)`;
 
 export interface LoggedLoanPayment {
     expenseId: number;
@@ -256,7 +256,7 @@ export async function logMissedLoanPayment(
  * transfer, loan balance) is reported as a ⚠️ line under the bill instead, so the bill isn't
  * listed as "not applied" after its expense was saved.
  */
-async function logFixedBill(exp: DueFixedExpense): Promise<string | null> {
+export async function logFixedBill(exp: DueFixedExpense): Promise<string | null> {
     if (await isFixedContributionRecorded(exp)) return null;
     const md = escapeMarkdown;
     const amount = `${exp.currency} ${exp.amount}`;
@@ -282,7 +282,7 @@ async function logFixedBill(exp: DueFixedExpense): Promise<string | null> {
     }
 
     // A unit trust bill records its expense, the holding buy and the funding transfer in one
-    // transaction. The page-load contribution on Cashflow and Setup stays as the idempotent fallback.
+    // transaction. The page-load contribution on Home, Cashflow and Manage bills stays as the idempotent fallback.
     let contributionError: string | null = null;
     if (exp.instrumentId != null && isInvestmentCategory(exp.category) && !exp.loan) {
         let contributed = false;
@@ -305,7 +305,7 @@ async function logFixedBill(exp: DueFixedExpense): Promise<string | null> {
         }
         // Not "record the buy on the Dashboard": a manual buy there would add a second expense.
         warnings.push(
-            `holding buy not recorded (${contributionError}): logged the expense only. Fix the bill, then open Cashflow or Setup to add the buy`
+            `holding buy not recorded (${contributionError}): logged the expense only. Fix the bill in Money > Bills > Manage bills, then reload the dashboard to add the buy`
         );
     }
 
@@ -365,7 +365,7 @@ async function logFixedBill(exp: DueFixedExpense): Promise<string | null> {
     } else if (dest) {
         warnings.push(`transfer to '${dest}' skipped: the bill has no payment account`);
     } else if (isInvestmentCategory(exp.category)) {
-        warnings.push('transfer skipped: the bill has no destination investment account, set it in Setup');
+        warnings.push('transfer skipped: the bill has no destination investment account, set it in Money > Bills > Manage bills');
     }
 
     const via = exp.paymentMethod ? ` via ${md(exp.paymentMethod)}` : '';
@@ -649,6 +649,13 @@ export function runDueJobs(triggeredBy: string): Promise<JobRunResult[]> {
         });
     }
     return inFlight;
+}
+
+/** True when the bills job will not run again for `date`: it is done, or failed for the last time. */
+export async function hasFixedBillsRunEnded(date: string): Promise<boolean> {
+    const { rows } = await loadLedger('fixed-bills', date);
+    const row = rows.find((entry) => entry.runDate === date);
+    return row?.status === 'done' || (row?.status === 'failed' && row.attempts >= MAX_ATTEMPTS);
 }
 
 export function isSchedulerEnabled(): boolean {

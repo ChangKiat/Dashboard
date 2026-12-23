@@ -1,0 +1,499 @@
+/* Home: the landing page. App.css loads after this file, so its .card rules are beaten with .card.home-… */
+.home {
+  display: grid;
+  gap: 20px;
+}
+
+.home p {
+  margin: 0;
+}
+
+.home-soft,
+.home-small,
+.home-sub,
+.home-note {
+  font-size: 0.875rem;
+}
+
+.home-soft,
+.home-sub,
+.home-note {
+  color: var(--text-muted);
+}
+
+.home-sub {
+  display: block;
+}
+
+.home-in {
+  color: var(--ok);
+}
+
+.home-bad {
+  color: var(--danger);
+}
+
+.home-warn {
+  color: var(--warn);
+}
+
+.home-greeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
+.home-greeting strong {
+  font-size: 1.15rem;
+  color: var(--text-heading);
+}
+
+.home a:focus-visible,
+.home button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Text links and text buttons: small to look at, 44px to touch. */
+.home-link,
+.home-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.home-link {
+  flex: none;
+}
+
+.home-link:hover,
+.home-action:hover {
+  text-decoration: underline;
+}
+
+/* Hero */
+.card.home-hero {
+  padding: 0;
+  display: grid;
+}
+
+.home-hero-main {
+  padding: 20px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+}
+
+.home-hero-amount {
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.1rem);
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.home-hero-amount:not(.home-bad) {
+  color: var(--text-heading);
+}
+
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+}
+
+.home-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.home-stat:nth-child(even) {
+  border-left: 1px solid var(--border);
+}
+
+.home-stat:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
+}
+
+.home-stat-link {
+  flex: 1;
+  width: 100%;
+  padding: 14px 14px 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.home-stat-link:hover {
+  background: var(--surface-hover);
+}
+
+.home-stat-link > * {
+  display: block;
+}
+
+.home-stat-link strong {
+  font-size: clamp(1.05rem, 0.9rem + 0.7vw, 1.45rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.home-stat .home-action {
+  margin: 0 0 4px 10px;
+}
+
+/* Bars */
+.home-bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  margin: 4px 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+}
+
+.home-bar--big {
+  height: 14px;
+  margin: 8px 0;
+}
+
+.home-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-out);
+  transition: width 0.3s;
+}
+
+.home-bar-fill--warning {
+  background: var(--series-amber);
+}
+
+.home-bar-fill--over {
+  background: var(--danger);
+}
+
+.home-bar-fill--none {
+  background: var(--text-muted);
+}
+
+.home-bar-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--text-heading);
+}
+
+/* Cards */
+.home-columns {
+  display: grid;
+  gap: 20px;
+}
+
+.home-column {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+
+.card.home-card {
+  padding: 8px 16px 16px;
+}
+
+.home-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.home-card-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-heading);
+}
+
+.home-empty {
+  padding: 8px 0;
+  color: var(--text-muted);
+}
+
+.home-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 0 8px;
+}
+
+.home-retry {
+  min-height: 44px;
+}
+
+.home-placeholder {
+  display: grid;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.home-placeholder span {
+  height: 18px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+}
+
+.home-placeholder span:last-child {
+  width: 60%;
+}
+
+/* Rows, most of them links */
+.home-rows,
+.home-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.home-row:hover {
+  background: var(--surface-hover);
+}
+
+.home-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-row-text > * {
+  display: block;
+}
+
+.home-row-text > .home-split,
+.home-split {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-row-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.home-pill {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-pill);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.home-amount {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.home-fact {
+  max-width: 50%;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* Coming up and Accounts: small headings with lines under them */
+.home-total strong {
+  font-size: 1.45rem;
+  color: var(--text-heading);
+}
+
+.home-day {
+  margin-top: 12px;
+}
+
+.home .home-day h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.home-lines li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 5px 0;
+}
+
+.home-lines li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-lines li.home-soft .home-amount {
+  font-weight: 400;
+}
+
+.home-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-note {
+  padding-top: 8px;
+}
+
+/* Money in and out */
+.home-legend {
+  display: flex;
+  gap: 16px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.home-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 3px;
+}
+
+.home-dot--in {
+  background: var(--chart-in);
+}
+
+.home-dot--out {
+  background: var(--chart-out);
+}
+
+.home-chart {
+  cursor: pointer;
+}
+
+/* The left space is the width of the chart's axis, so each month sits under its bars. */
+.home-months {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding-left: 36px;
+}
+
+.home-months button {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.home-months button:hover {
+  background: var(--surface-hover);
+}
+
+.home-months button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.home-month {
+  margin-top: 12px;
+}
+
+.home-month dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 4px 0 0;
+}
+
+.home-month dt {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.home-month dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .card.home-card {
+    padding-inline: 12px;
+  }
+
+  .home-hero-main {
+    padding: 16px;
+  }
+}
+
+@media (min-width: 768px) {
+  .card.home-hero,
+  .home-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-hero-main {
+    padding: 24px;
+  }
+
+  .home-stats {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+}
+
+@media (min-width: 1360px) {
+  .home-columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-bar-fill {
+    transition: none;
+  }
+}

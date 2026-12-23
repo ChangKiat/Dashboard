@@ -73,6 +73,8 @@ export type TripLeg = 'exchange' | 'fund' | 'card';
 export interface ExpenseTransaction {
     id: number;
     date: string;
+    /** When it was saved, to order entries of one day. */
+    createdAt: string;
     amount: number;
     category: string;
     description: string;
@@ -163,6 +165,8 @@ export interface ExpenseTransactionsResponse {
 export interface IncomeTransaction {
     id: number;
     date: string;
+    /** When it was saved, to order entries of one day. */
+    createdAt: string;
     amount: number;
     category: string;
     description: string;
@@ -774,6 +778,58 @@ export function logLoanPayment(id: number, date: string) {
     return fetchJson<LoggedLoanPayment>(`/api/expenses/fixed/${id}/loan-payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date }),
+    });
+}
+
+export type BillStatus = 'paid' | 'confirm' | 'due' | 'missing';
+
+/** One due date of a bill (server/billsTimeline.ts). */
+export interface BillOccurrence {
+    billId: number;
+    date: string;
+    description: string;
+    category: string;
+    /** The logged amount once paid, otherwise the bill's usual amount. */
+    amount: number;
+    paymentMethod: string | null;
+    isLoan: boolean;
+    billingPrice: { amount: number; currency: string } | null;
+    /** confirm: logged, but its RM amount still has to be checked. missing: the day passed with no expense found. */
+    status: BillStatus;
+    expenseId: number | null;
+    paidDate: string | null;
+}
+
+export interface CardStatement {
+    accountId: number;
+    name: string;
+    periodStart: string;
+    /** Last day of the statement period. */
+    closeDate: string;
+    /** Purchases less money back in the period; card payments are left out. */
+    amount: number;
+    closed: boolean;
+}
+
+export interface BillsTimeline {
+    month: string;
+    today: string;
+    /** The daily job that logs each bill on its due date. */
+    autoLog: { enabled: boolean; time: string; ranToday: boolean };
+    bills: BillOccurrence[];
+    statements: CardStatement[];
+    salary: { id: number; date: string; description: string; amount: number }[];
+}
+
+export function fetchBillsTimeline(month: string) {
+    return fetchJson<BillsTimeline>(`/api/expenses/bills?month=${month}`);
+}
+
+/** Logs a bill the daily job missed, on one of its due dates. */
+export function logMissedBill(id: number, date: string) {
+    return fetchJson<{ ok: true; warnings: string[] }>(`/api/expenses/fixed/${id}/log`, {
+        method: 'POST',
         body: JSON.stringify({ date }),
     });
 }

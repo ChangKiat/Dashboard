@@ -15,7 +15,8 @@ interface PaymentAccountsContextValue {
     accounts: PaymentAccount[];
     loading: boolean;
     error: string | null;
-    refresh: () => Promise<void>;
+    /** Resolves to whether it worked; never rejects. */
+    refresh: () => Promise<boolean>;
 }
 
 const PaymentAccountsContext = createContext<PaymentAccountsContextValue | null>(null);
@@ -30,8 +31,10 @@ export function PaymentAccountsProvider({ children }: { children: ReactNode }) {
             const res = await fetchPaymentAccounts();
             setAccounts(res.entries);
             setError(null);
+            return true;
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load payment accounts');
+            return false;
         }
     }, []);
 

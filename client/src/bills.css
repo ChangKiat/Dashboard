@@ -1,0 +1,702 @@
+/* Bills page: totals and month on one side, the timeline on the other. */
+.bills {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.bills p {
+  margin: 0;
+}
+
+.bills-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bills .month-nav {
+  width: 44px;
+  height: 44px;
+}
+
+.bills .month-picker-current {
+  height: 44px;
+}
+
+.bills-manage {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.bills-card {
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.bills-layout,
+.bills-side,
+.bills-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
+.bills-sub,
+.bills-label {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.bills-in,
+.bills-figure--paid {
+  color: var(--ok);
+}
+
+.bills-btn {
+  min-height: 44px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.bills a:focus-visible,
+.bills button:focus-visible,
+.bills input:focus-visible,
+.bills-panel:focus-visible,
+.bills-result:focus-visible,
+.bills-date:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Totals */
+.bills-summary {
+  display: grid;
+  gap: 14px;
+}
+
+.bills-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bills-figures > div {
+  display: grid;
+  align-content: start;
+}
+
+.bills-figure {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--text-heading);
+  overflow-wrap: anywhere;
+}
+
+.bills-figure.bills-figure--paid {
+  color: var(--ok);
+}
+
+.bills-next {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.bills-salary {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.bills-salary > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.bills-salary dt {
+  color: var(--text-muted);
+}
+
+.bills-salary dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* Month */
+.bills-month {
+  padding: 12px 8px;
+}
+
+.bills-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.bills-weekday {
+  padding-bottom: 4px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.bills-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  height: 46px;
+  padding: 2px 0 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.bills-cell--bill {
+  color: var(--text-heading);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bills-cell--bill:hover {
+  background: var(--surface-hover);
+}
+
+.bills-cell--today {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 800;
+}
+
+.bills-cell[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
+.bills .bills-cell--bill:focus-visible {
+  outline-offset: -2px;
+}
+
+.bills-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 4px;
+  padding: 0 8px;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.bills-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bills .bills-month-hint {
+  padding: 0 8px;
+}
+
+/* Status marks */
+.bills-mark {
+  flex: none;
+  color: var(--accent);
+}
+
+.bills-mark--paid {
+  color: var(--ok);
+}
+
+.bills-mark--missing {
+  color: var(--danger);
+}
+
+.bills-mark--confirm {
+  color: var(--warn);
+}
+
+.bills-mark-shape {
+  fill: currentColor;
+}
+
+.bills-mark-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+
+.bills-mark-cut {
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bills-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.bills-chip--paid {
+  background: var(--ok-soft);
+}
+
+.bills-chip--confirm {
+  background: var(--warn-soft);
+}
+
+.bills-chip--missing {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+/* Filters */
+.bills-note {
+  color: var(--text-muted);
+}
+
+.bills-note a {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.bills-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.bills-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bills-filter {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bills-filter:hover {
+  background: var(--surface-hover);
+}
+
+.bills-filter[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.bills-count {
+  font-weight: 400;
+}
+
+.bills-cards-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.bills-cards-toggle input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* Timeline. Every item draws its own piece of the line, so it runs from the first to the last. */
+.bills-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bills-timeline > li {
+  position: relative;
+  padding: 0 0 24px 30px;
+}
+
+.bills-timeline > li::before {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--border-hover);
+}
+
+.bills-timeline > li:first-child::before {
+  top: 14px;
+}
+
+.bills-timeline > li:last-child::before {
+  bottom: auto;
+  height: 14px;
+}
+
+.bills-timeline > li:only-child::before {
+  display: none;
+}
+
+.bills-timeline > li:last-child {
+  padding-bottom: 0;
+}
+
+.bills-timeline > li::after {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.bills-timeline > .bills-day--paid::after {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.bills-timeline > .bills-day--missing::after {
+  border-color: var(--danger);
+}
+
+.bills-timeline > .bills-day--confirm::after {
+  border-color: var(--warn);
+}
+
+.bills-timeline > .bills-day--none::after,
+.bills-timeline > .bills-earlier::after {
+  left: 5px;
+  top: 11px;
+  width: 10px;
+  height: 10px;
+  border: 0;
+  background: var(--text-muted);
+}
+
+.bills-timeline > .bills-today-line::after {
+  background: var(--accent);
+}
+
+.bills-day {
+  scroll-margin-top: 16px;
+}
+
+.bills-day-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 8px;
+}
+
+.bills-date {
+  margin: 0;
+  border-radius: 4px;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.5;
+  color: var(--text-heading);
+}
+
+.bills-when {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.bills-day--today .bills-when,
+.bills-today-line {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.bills-day-total {
+  font-size: 1.1rem;
+  color: var(--text-heading);
+}
+
+.bills-today-line > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+}
+
+.bills-today-line > span::after {
+  content: '';
+  flex: 1;
+  min-width: 24px;
+  margin-left: 8px;
+  border-top: 2px dashed var(--accent);
+}
+
+.bills-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--text-muted);
+}
+
+.bills-rows {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+}
+
+.bills-day--picked .bills-rows {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.bills-row {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.bills-row + .bills-row {
+  border-top: 1px solid var(--border);
+}
+
+.bills-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.bills-row-text {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bills-name {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+.bills-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.bills-row-money {
+  display: grid;
+  flex: none;
+  max-width: 50%;
+  text-align: right;
+}
+
+.bills-amount {
+  font-weight: 700;
+}
+
+.bills-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bills-row-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.bills-row--in .bills-row-icon {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.bills-row--card {
+  background: var(--surface);
+}
+
+.bills-day--none .bills-row--card:only-child {
+  outline: 1px dashed var(--border-hover);
+  outline-offset: -1px;
+  border-radius: var(--radius);
+}
+
+.bills-row--card .bills-name,
+.bills-row--card .bills-amount {
+  font-weight: 500;
+}
+
+.bills .bills-upto {
+  margin-top: 8px;
+}
+
+.bills-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.bills-panel label {
+  font-weight: 600;
+}
+
+.bills-panel input {
+  width: 100%;
+  max-width: 240px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.bills-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bills-result {
+  display: grid;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+.bills-warning {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  font-weight: 500;
+}
+
+/* Loading, error, empty */
+.bills-loading {
+  display: grid;
+  gap: 16px;
+}
+
+.bills-ghost {
+  height: 120px;
+  border-radius: var(--radius);
+  background: var(--surface-hover);
+}
+
+.bills-ghost--tall {
+  height: 320px;
+}
+
+.bills-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bills-empty {
+  text-align: center;
+  padding: 32px 16px;
+}
+
+@media (min-width: 1100px) {
+  .bills-layout {
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .bills-main {
+    max-width: 860px;
+  }
+}
+
+@media (min-width: 1100px) and (min-height: 760px) {
+  .bills-side {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Keeps the month and the link on one line. */
+  .bills .month-picker {
+    gap: 0;
+  }
+
+  .bills .month-picker-current {
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .bills-row {
+    padding: 12px;
+  }
+
+  .bills-figure {
+    font-size: 1.2rem;
+  }
+}

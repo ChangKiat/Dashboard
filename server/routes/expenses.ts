@@ -61,6 +61,7 @@ import {
     contributeFixedExpense,
     resolveContributionHolding,
 } from '../../agent/services/fixedContributionService';
+import { getBillsTimeline, logMissedBill } from '../billsTimeline';
 import { logMissedLoanPayment } from '../dailyJobs';
 
 const router = Router();
@@ -360,7 +361,8 @@ router.get('/overview', async (req, res) => {
         ]);
 
         const variable = categories.map(({ category, monthlyBudget }) => {
-            const spending = summary.breakdown[category] ?? 0;
+            // In sen, so float dust does not put a category spent to its exact budget over it.
+            const spending = roundMoney(summary.breakdown[category] ?? 0);
             return {
                 category,
                 monthlyBudget,
@@ -376,8 +378,8 @@ router.get('/overview', async (req, res) => {
         const fixed = groupFixedExpensesByCategory(fixedRaw);
 
         const fixExpensesTotal = fixed.reduce((sum, row) => sum + row.amount, 0);
-        const budget = variable.reduce((sum, row) => sum + row.monthlyBudget, 0);
-        const actualSpend = variable.reduce((sum, row) => sum + row.spending, 0);
+        const budget = roundMoney(variable.reduce((sum, row) => sum + row.monthlyBudget, 0));
+        const actualSpend = roundMoney(variable.reduce((sum, row) => sum + row.spending, 0));
 
         res.json({
             month,
@@ -531,6 +533,36 @@ router.get('/fixed', async (_req, res) => {
         res.json({ entries });
     } catch (err) {
         console.error('GET /api/expenses/fixed', err);
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
+    }
+});
+
+/** One month of bills by due date, with which are logged, plus the card statements closing in it. */
+router.get('/bills', async (req, res) => {
+    try {
+        res.json(await getBillsTimeline(req.query.month as string | undefined));
+    } catch (err) {
+        console.error('GET /api/expenses/bills', err);
+        res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
+    }
+});
+
+/** A bill the 9am job missed, logged as the job would (body: { date }, one of its due dates). */
+router.post('/fixed/:id/log', async (req, res) => {
+    try {
+        const id = parseIdParam(req.params.id);
+        if (!id) return res.status(400).json({ error: 'Invalid id' });
+        const date = req.body?.date;
+        if (!isValidDate(date)) return res.status(400).json({ error: 'Invalid date' });
+        const logged = await logMissedBill(id, date);
+        if (!logged) {
+            return res.status(409).json({
+                error: `Nothing to log for ${date}: it is already logged, in the future, or not a due date of this bill.`,
+            });
+        }
+        res.json({ ok: true, ...logged });
+    } catch (err) {
+        console.error('POST /api/expenses/fixed/:id/log', err);
         res.status(500).json({ error: err instanceof Error ? err.message : 'Server error' });
     }
 });

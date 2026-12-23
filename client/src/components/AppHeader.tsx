@@ -1,74 +1,80 @@
+import { useEffect, useRef } from 'react';
 import { useAmountVisibility } from '../hooks/useAmountVisibility';
 import { useRefreshControl } from '../hooks/useRefreshSignal';
-import { TAB_LABELS, TAB_SUBTITLES, type TabId } from '../hooks/useSectionTab';
+import { litTab, sectionOf, TAB_LABELS, type TabId } from '../hooks/useSectionTab';
 import { useTheme } from '../hooks/useTheme';
-import { EyeIcon, EyeOffIcon, LockIcon, MenuIcon, MoonIcon, RefreshIcon, SunIcon } from './icons';
+import { EyeIcon, EyeOffIcon, LockIcon, MoonIcon, RefreshIcon, SettingsIcon, SunIcon } from './icons';
 
 interface Props {
     activeTab: TabId;
-    /** Opens the sidebar drawer; the button only shows on narrow screens. */
-    onOpenMenu: () => void;
-    menuOpen: boolean;
     onLock: () => void;
 }
 
-export default function AppHeader({ activeTab, onOpenMenu, menuOpen, onLock }: Props) {
+export default function AppHeader({ activeTab, onLock }: Props) {
     const { theme, toggleTheme } = useTheme();
     const { hidden, toggleHidden } = useAmountVisibility();
     const { refreshing, requestRefresh } = useRefreshControl();
+    const section = sectionOf(activeTab);
+    const tabsRef = useRef<HTMLElement>(null);
+
+    // On a phone the tabs scroll sideways: keep the open one in view.
+    useEffect(() => {
+        const tabs = tabsRef.current;
+        const open = tabs?.querySelector<HTMLElement>('[aria-current]');
+        if (tabs && open) tabs.scrollLeft = open.offsetLeft - (tabs.clientWidth - open.offsetWidth) / 2;
+    }, [activeTab]);
 
     return (
-        <header className="header">
-            <div className="header-left">
-                <button
-                    type="button"
-                    className="icon-btn menu-toggle"
-                    aria-label="Open menu"
-                    aria-expanded={menuOpen}
-                    aria-controls="app-sidebar"
-                    onClick={onOpenMenu}
-                >
-                    <MenuIcon />
-                </button>
-                <div className="header-titles">
-                    <h1>{TAB_LABELS[activeTab]}</h1>
-                    <p className="subtitle">{TAB_SUBTITLES[activeTab]}</p>
+        <header className="page-head">
+            <div className="page-head-row">
+                <h1>{section.label}</h1>
+                <div className="page-head-controls">
+                    <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Hide amounts"
+                        aria-pressed={hidden}
+                        title={hidden ? 'Show amounts' : 'Hide amounts'}
+                        onClick={toggleHidden}
+                    >
+                        {hidden ? <EyeOffIcon /> : <EyeIcon />}
+                    </button>
+                    <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={theme === 'dark' ? 'Switch to warm theme' : 'Switch to dark theme'}
+                        title={theme === 'dark' ? 'Warm theme' : 'Dark theme'}
+                        onClick={toggleTheme}
+                    >
+                        {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+                    </button>
+                    <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={refreshing ? 'Refreshing' : 'Refresh'}
+                        title="Refresh"
+                        onClick={requestRefresh}
+                        disabled={refreshing}
+                    >
+                        <RefreshIcon className={refreshing ? 'spin' : undefined} />
+                    </button>
+                    <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={onLock}>
+                        <LockIcon />
+                    </button>
+                    <a className="icon-btn page-head-settings" href="#profile" aria-label="Settings" title="Settings">
+                        <SettingsIcon />
+                    </a>
                 </div>
             </div>
-            <div className="header-controls">
-                <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Hide amounts"
-                    aria-pressed={hidden}
-                    title={hidden ? 'Show amounts' : 'Hide amounts'}
-                    onClick={toggleHidden}
-                >
-                    {hidden ? <EyeOffIcon /> : <EyeIcon />}
-                </button>
-                <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label={theme === 'dark' ? 'Switch to warm theme' : 'Switch to dark theme'}
-                    title={theme === 'dark' ? 'Warm theme' : 'Dark theme'}
-                    onClick={toggleTheme}
-                >
-                    {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-                </button>
-                <button type="button" className="pill-btn pill-btn--lock" onClick={onLock}>
-                    <LockIcon size={18} />
-                    Lock
-                </button>
-                <button
-                    type="button"
-                    className="pill-btn pill-btn--primary"
-                    onClick={requestRefresh}
-                    disabled={refreshing}
-                >
-                    <RefreshIcon size={18} className={refreshing ? 'spin' : undefined} />
-                    {refreshing ? 'Refreshing…' : 'Refresh'}
-                </button>
-            </div>
+            {section.tabs.length > 1 && (
+                <nav ref={tabsRef} className="subtabs" aria-label={`${section.label} pages`}>
+                    {section.tabs.map((tab) => (
+                        <a key={tab} href={`#${tab}`} aria-current={litTab(activeTab) === tab ? 'page' : undefined}>
+                            {TAB_LABELS[tab]}
+                        </a>
+                    ))}
+                </nav>
+            )}
         </header>
     );
 }
