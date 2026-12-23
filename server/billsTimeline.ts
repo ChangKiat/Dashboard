@@ -136,8 +136,10 @@ function jobAccepts(bill: Bill, date: string, expense: LoggedExpense): boolean {
 export function matchScore(bill: Bill, date: string, expense: LoggedExpense): number {
     const gap = Math.abs(daysBetween(date, expense.date));
     const sameMonth = bill.monthly && expense.date.slice(0, 7) === date.slice(0, 7);
+    // First choice for its own month: after a change of payment day, 28 Nov must not pay the new 2 Dec.
+    const ownMonth = sameMonth ? 1000 : 0;
     if (expense.recurringId != null) {
-        return expense.recurringId === bill.id && (gap <= MATCH_DAYS || sameMonth) ? 1000 - gap : 0;
+        return expense.recurringId === bill.id && (gap <= MATCH_DAYS || sameMonth) ? ownMonth + 1000 - gap : 0;
     }
     const category = sameText(resolveCategory(expense.category), bill.category);
     const name = sameText(expense.description, bill.description);
@@ -146,21 +148,20 @@ export function matchScore(bill: Bill, date: string, expense: LoggedExpense): nu
     if (!name) return category && amount && gap === 0 ? 300 : 0;
     // Another category (an instalment's first payment logged as Shopping): the price must agree too.
     if (!category && !amount) return 0;
-    if (gap <= MATCH_DAYS) return 400 + (category ? 100 : 0) + (amount ? 200 : 0) - gap;
+    if (gap <= MATCH_DAYS) return ownMonth + 400 + (category ? 100 : 0) + (amount ? 200 : 0) - gap;
     // Its payment day was changed since, so that month's expense sits on the old day.
-    return category && sameMonth ? 100 - gap : 0;
+    return category && sameMonth ? ownMonth + 100 - gap : 0;
 }
 
 /** What each unpaid instalment from today to `lastMonth` will be; a date is missing once the loan is paid off. */
-function plannedInstalments(row: BillRow, today: string, lastMonth: string, payments: { date: string }[]) {
+function plannedInstalments(row: BillRow, today: string, lastMonth: string, isPaid: (date: string) => boolean) {
     const terms = loanFieldsFromRow(row);
     const planned = new Map<string, number>();
     if (!terms.loanMethod) return planned;
     let remaining = terms.remainingPrincipal ?? 0;
     for (let month = today.slice(0, 7); month <= lastMonth && remaining > 0; month = shiftMonth(month, 1)) {
-        if (payments.some((p) => p.date.slice(0, 7) === month)) continue;
         for (const date of billDueDates(row, month)) {
-            if (date < today) continue;
+            if (date < today || isPaid(date)) continue;
             const split = instalment(row, remaining);
             if (!split) break;
             planned.set(date, split.installment);
@@ -229,12 +230,17 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
               .from(loanPayments)
               .where(and(ownedBy(loanPayments), inArray(loanPayments.fixedExpenseId, loanIds)))
         : [];
+    // The job only takes a payment on the exact day, so while it still has to run no other day counts.
+    const paysInstalment = (payment: { date: string }, date: string) =>
+        jobStillRuns(date) ? payment.date === date : payment.date.slice(0, 7) === date.slice(0, 7);
     const planned = new Map(
         billRows
             .filter((row) => row.loanMethod)
             .map((row) => [
                 row.id,
-                plannedInstalments(row, today, months[2], payments.filter((p) => p.billId === row.id)),
+                plannedInstalments(row, today, months[2], (date) =>
+                    payments.some((p) => p.billId === row.id && paysInstalment(p, date))
+                ),
             ])
     );
 
@@ -290,7 +296,7 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
     // A recorded instalment pays its own loan for that month, even if its expense was edited or moved.
     occurrences.forEach(({ bill, date }, index) => {
         const payment = payments
-            .filter((p) => p.billId === bill.id && p.date.slice(0, 7) === date.slice(0, 7))
+            .filter((p) => p.billId === bill.id && paysInstalment(p, date))
             .sort((a, b) => Math.abs(daysBetween(date, a.date)) - Math.abs(daysBetween(date, b.date)))[0];
         if (!payment) return;
         payments.splice(payments.indexOf(payment), 1);
@@ -312,7 +318,12 @@ export async function getBillsTimeline(requestedMonth?: string): Promise<BillsTi
                 expense,
                 // While the job still has to run, only what stops it counts: it would log the bill again.
                 score:
-                    jobStillRuns(occurrence.date) && !jobAccepts(occurrence.bill, occurrence.date, expense)
+                    jobStillRuns(occurrence.date) && !jobAccepts(
+                        // A loan's last instalment can be smaller than the usual one.
+                        { ...occurrence.bill, amount: planned.get(occurrence.bill.id)?.get(occurrence.date) ?? occurrence.bill.amount },
+                        occurrence.date,
+                        expense
+                    )
                         ? 0
                         : matchScore(occurrence.bill, occurrence.date, expense),
             }))

@@ -30,7 +30,7 @@ import './App.css';
 import './shell.css';
 
 export default function App() {
-    const { activeTab, setActiveTab } = useSectionTab();
+    const { activeTab, detail, setActiveTab } = useSectionTab();
     const [authChecked, setAuthChecked] = useState(false);
     const [user, setUser] = useState<AuthUser | null>(null);
     const authenticated = user !== null;
@@ -110,7 +110,8 @@ export default function App() {
                                     </div>
                                 )}
 
-                                <main className="main">
+                                {/* A link to another month or period of the open page starts that page again. */}
+                                <main className="main" key={`${activeTab}/${detail ?? ''}`}>
                                     {activeTab === 'home' && <HomeSection onOpenTab={setActiveTab} />}
                                     {activeTab === 'bills' && <BillsSection onOpenTab={setActiveTab} />}
                                     {activeTab === 'cashflow' && <CashflowSection />}

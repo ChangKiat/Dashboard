@@ -99,12 +99,14 @@ function readTab(): TabId {
 /** The open page, kept in the address (#bills) so Back, reload and bookmarks work. */
 export function useSectionTab() {
     const [activeTab, setTab] = useState<TabId>(readTab);
+    const [detail, setDetail] = useState(hashDetail);
 
     useEffect(() => {
         // Opened without a page in the address: add it, or Back would later lead Home instead of here.
         if (!hashTab()) window.history.replaceState(null, '', `#${readTab()}`);
         function onHashChange() {
             setTab(hashTab() ?? 'home');
+            setDetail(hashDetail());
             window.scrollTo(0, 0);
         }
         window.addEventListener('hashchange', onHashChange);
@@ -123,5 +125,5 @@ export function useSectionTab() {
         window.location.hash = tab;
     }, []);
 
-    return { activeTab, setActiveTab };
+    return { activeTab, detail, setActiveTab };
 }
