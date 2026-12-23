@@ -55,6 +55,13 @@ assert.deepEqual(
     ['elsewhere:l', 'amount:p', 'amount:c', 'ignored:']
 );
 assert.equal(likeness('123 456', '123'), 0);
+// A refund is not a card payment, even when it says so.
+assert.deepEqual(states([line('2026-12-08', 'SHOPEE PAYMENT REFUND', -45)], [], [], []), ['missing:']);
+// The first line gives up its nearest entry, because the second fits no other.
+assert.deepEqual(
+    states([line('2026-12-04', 'PARKING', 5), line('2026-12-14', 'PARKING', 5)], [entry('a', '2026-12-01', 'Parking', 5), entry('b', '2026-12-05', 'Parking', 5)], [], []),
+    ['matched:a', 'matched:b']
+);
 
 const read = parseStatementText(
     [
@@ -77,6 +84,21 @@ assert.deepEqual(read.lines, [
 ]);
 assert.equal(read.total, 1576.6);
 assert.deepEqual(read.skipped, ['99 DEC BROKEN 3.00']);
+const readRows = (...rows: string[]) => parseStatementText(rows.join('\n'), '2026-12-22');
+// A foreign price is not the RM amount, wherever the RM amount stands.
+for (const rows of [
+    ['04 DEC 05 DEC OPENAI USD 20.00', '94.50'],
+    ['04 DEC 05 DEC OPENAI', 'USD 20.00', '94.50'],
+    ['04 DEC 05 DEC OPENAI 94.50 USD 20.00'],
+]) {
+    assert.deepEqual(readRows(...rows).lines, [{ date: '2026-12-04', description: 'OPENAI USD 20.00', amount: 94.5 }]);
+}
+assert.equal(readRows('04 DEC OPENAI USD 20.00', '05 DEC GRAB 9.00').skipped.length, 1);
+// One cell on each row.
+assert.deepEqual(readRows('04 DEC 05 DEC', 'SHOPEE', 'KUALA LUMPUR MY', '12.00', '05 DEC GRAB 9.00').lines.map((l) => l.amount), [12, 9]);
+// The statement's own total, not an instalment plan's; its summary rows are no purchases.
+assert.equal(readRows('STATEMENT BALANCE 1,234.50', 'INSTALMENT PLAN TOTAL OUTSTANDING BALANCE 900.00', 'Total amount RM 80.00').total, 1234.5);
+assert.deepEqual(readRows('22 DEC 2026 11 JAN 2027 RM 5,000.00 RM 250.00', '23 NOV 2026 - 22 DEC 2026', 'RM 1,234.50').lines, []);
 assert.deepEqual(
     parseStatementText('22 NOV PREVIOUS BALANCE 9.00\n01 DEC NEW BALANCE KLCC 299.00', '2026-12-22').lines.map((l) => l.description),
     ['NEW BALANCE KLCC']

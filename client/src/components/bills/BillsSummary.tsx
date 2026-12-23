@@ -1,6 +1,6 @@
 import type { BillsTimeline } from '../../api';
 import { useFormatMYR } from '../../hooks/useAmountVisibility';
-import { cardPaymentsOf, isCardToPay, isToPay, niceDate, plural, relativeDay, sumBills } from './billsFormat';
+import { cardPaymentsOf, isCardToPay, isToPay, niceDate, plural, relativeDay, sumBills, undatedCards } from './billsFormat';
 
 export default function BillsSummary({ data }: { data: BillsTimeline }) {
     const formatMYR = useFormatMYR();
@@ -15,6 +15,7 @@ export default function BillsSummary({ data }: { data: BillsTimeline }) {
     const left = salary - sumBills(data.bills);
 
     const cards = cardPaymentsOf(data).filter(isCardToPay);
+    const undated = undatedCards(data);
     const cardTotal = cards.reduce((sum, card) => sum + card.left, 0);
 
     return (
@@ -47,6 +48,13 @@ export default function BillsSummary({ data }: { data: BillsTimeline }) {
                         for {plural(cards.length, 'card')}. Kept apart from the bills, because this spending was already
                         counted when you bought it.
                     </span>
+                </p>
+            )}
+            {undated.length > 0 && (
+                <p className="bills-next">
+                    <strong>{formatMYR(undated.reduce((sum, card) => sum + card.left, 0))}</strong> to pay on{' '}
+                    {plural(undated.length, 'card')} without a payment day.{' '}
+                    <span className="bills-sub">Open the card and set the day, to see when to pay it.</span>
                 </p>
             )}
             {salary > 0 && (

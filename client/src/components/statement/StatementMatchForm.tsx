@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { saveCardStatement, type CardStatementView, type StatementDetail } from '../../api';
+import { saveCardStatement, type CardStatementView, type StatementDetail, type StatementLine } from '../../api';
 import { useAmountVisibility, useFormatMYR } from '../../hooks/useAmountVisibility';
 import { parseStatementText } from '../../utils/statementText';
 import { countOf, parseMoney } from './statementFormat';
@@ -24,6 +24,15 @@ export default function StatementMatchForm({ statement, onSaved, onCancel }: Pro
     const saved = statement.bankTotal != null && !hidden ? statement.bankTotal.toFixed(2) : '';
     const total = typedTotal ?? (parsed.total != null ? parsed.total.toFixed(2) : saved);
 
+    /** A line ignored before stays ignored when the statement is pasted again. */
+    const keepIgnored = (line: StatementLine): StatementLine =>
+        statement.lines.some(
+            (old) =>
+                old.ignored && old.date === line.date && old.amount === line.amount && old.description === line.description
+        )
+            ? { ...line, ignored: true }
+            : line;
+
     async function onSubmit(event: FormEvent) {
         event.preventDefault();
         if (saving) return;
@@ -41,7 +50,7 @@ export default function StatementMatchForm({ statement, onSaved, onCancel }: Pro
         try {
             onSaved(
                 await saveCardStatement(statement.accountId, statement.period, {
-                    ...(pasted && { lines: parsed.lines }),
+                    ...(pasted && { lines: parsed.lines.map(keepIgnored) }),
                     ...(!keepTotal && { bankTotal: value }),
                 })
             );
@@ -58,6 +67,8 @@ export default function StatementMatchForm({ statement, onSaved, onCancel }: Pro
             <p className="stmt-soft">
                 Open the statement PDF from your bank, select the list of transactions, copy it and paste it here. It is
                 saved in your own dashboard only.
+                {statement.lines.length > 0 &&
+                    ' This replaces the lines you pasted before, so paste all the pages again.'}
             </p>
             <label>
                 Statement lines

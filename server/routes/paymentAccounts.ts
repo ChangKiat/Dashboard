@@ -22,6 +22,7 @@ import {
     buildBalanceHistory,
     computeAccountBalances,
 } from '../accountBalances';
+import { relabelStatements } from '../cardStatements';
 import { parseMonth } from '../dateUtils';
 import { computeAccountRebate, computeAndSyncRebate } from '../rebate';
 import { loadAllTransactions } from '../transactions';
@@ -323,8 +324,10 @@ router.patch('/:id', async (req, res) => {
             return res.status(400).json({ error: 'No fields to update' });
         }
 
+        const oldDay = fields.statementDay != null ? (await getPaymentAccountById(id))?.statementDay : null;
         const ok = await updatePaymentAccount(id, fields);
         if (!ok) return res.status(404).json({ error: 'Payment account not found' });
+        if (oldDay != null && fields.statementDay != null) await relabelStatements(id, oldDay, fields.statementDay);
         await refreshPaymentAccountsCache();
         res.json({ ok: true });
     } catch (err) {

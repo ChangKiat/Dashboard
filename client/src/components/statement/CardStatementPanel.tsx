@@ -14,12 +14,12 @@ import {
     type StatementEntry,
     type StatementPayment,
 } from '../../api';
-import { useFormatMYR } from '../../hooks/useAmountVisibility';
+import { useAmountVisibility, useFormatMYR } from '../../hooks/useAmountVisibility';
 import { shiftMonth } from '../../hooks/useMonth';
 import { relativeDay, shortDate } from '../bills/billsFormat';
 import ConfirmDialog from '../ConfirmDialog';
 import StatementDates from './StatementDates';
-import StatementFixes, { type StatementActions } from './StatementFixes';
+import StatementFixes, { needsLook, type StatementActions } from './StatementFixes';
 import { countOf } from './statementFormat';
 import StatementMatchForm from './StatementMatchForm';
 import StatementPay from './StatementPay';
@@ -35,6 +35,8 @@ interface Props {
 
 type OpenForm = 'pay' | 'match' | 'dates' | null;
 
+const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
 function statusText(s: StatementDetail, today: string) {
     if (s.status === 'open') return `Open until ${shortDate(s.closeDate)}`;
     if (s.status === 'late') return `Late, was due ${shortDate(s.dueDate!)}`;
@@ -46,27 +48,40 @@ function statusText(s: StatementDetail, today: string) {
 /** One card statement: what was logged, what the bank says, what to fix, and paying it. */
 export default function CardStatementPanel({ account, initialPeriod, onChanged }: Props) {
     const formatMYR = useFormatMYR();
+    const { hidden } = useAmountVisibility();
     const [view, setView] = useState<CardStatementView | null>(null);
-    const [period, setPeriod] = useState(initialPeriod);
     const [form, setForm] = useState<OpenForm>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState('');
     const [removing, setRemoving] = useState<StatementPayment | null>(null);
+    const [loading, setLoading] = useState(false);
+    /** Ticks on their way to the server, shown at once. */
+    const [ticks, setTicks] = useState<Record<string, boolean>>({});
     const requestRef = useRef(0);
+    /** The statement to show; undefined is the latest closed one. */
+    const wantedRef = useRef(initialPeriod);
+    const shownRef = useRef(initialPeriod);
+    const tickQueue = useRef(Promise.resolve());
+    const ticksLeft = useRef(0);
 
     // Runs again when the account does: after a save here, a record added elsewhere, or Refresh.
     const load = useCallback(async () => {
         const request = ++requestRef.current;
         try {
-            const next = await fetchCardStatement(account.id, period);
+            const next = await fetchCardStatement(account.id, wantedRef.current);
             if (request !== requestRef.current) return;
+            shownRef.current = next.statement?.period;
             setView(next);
             setError(null);
         } catch (err) {
-            if (request === requestRef.current) setError(err instanceof Error ? err.message : 'Could not load the statement');
+            if (request !== requestRef.current) return;
+            // Still on the statement that is there, so its arrows can be pressed again.
+            wantedRef.current = shownRef.current;
+            setError(err instanceof Error ? err.message : 'Could not load the statement');
         }
-    }, [account, period]);
+        setLoading(false);
+    }, [account]);
 
     useEffect(() => {
         void load();
@@ -76,21 +91,25 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
     }, [load]);
 
     function show(next: CardStatementView) {
+        // The answer for a statement that was left in the meantime.
+        if (wantedRef.current && next.statement?.period !== wantedRef.current) return void load();
         requestRef.current++;
+        shownRef.current = next.statement?.period;
+        setLoading(false);
         setView(next);
         setError(null);
         setForm(null);
     }
 
     /** One change at a time, so two quick presses cannot answer in the wrong order. */
-    async function run(change: () => Promise<CardStatementView | void>, done: string, money = false) {
+    async function run(change: () => Promise<CardStatementView>, done: string, money = false) {
         if (busy) return;
         setBusy(true);
         setError(null);
         setMessage('');
         try {
-            const next = await change();
-            if (next) show(next);
+            await tickQueue.current;
+            show(await change());
             setMessage(done);
             if (money) onChanged();
         } catch (err) {
@@ -100,8 +119,35 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
         }
     }
 
+    /** Ticks can be pressed one after another; they are saved in that order. */
+    function tick(period: string, key: string, checked: boolean) {
+        setTicks((all) => ({ ...all, [key]: checked }));
+        setError(null);
+        setMessage('');
+        ticksLeft.current++;
+        tickQueue.current = tickQueue.current.then(async () => {
+            let next: CardStatementView | null = null;
+            try {
+                next = await checkStatementEntry(account.id, period, key, checked);
+            } catch (err) {
+                setError(err instanceof Error ? err.message : 'Could not save');
+            }
+            if (--ticksLeft.current > 0) return;
+            // A failed last one: what was saved is read again. Another statement may be loading by now.
+            if (!next) await load();
+            else if (!wantedRef.current || next.statement?.period === wantedRef.current) {
+                requestRef.current++;
+                setView(next);
+                setLoading(false);
+            }
+            setTicks({});
+        });
+    }
+
     function open(next: string) {
-        setPeriod(next);
+        wantedRef.current = next;
+        setLoading(true);
+        void load();
         setForm(null);
         setMessage('');
     }
@@ -143,23 +189,24 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
     }
 
     const isOpen = s.status === 'open';
+    const locked = busy || loading;
     const matchedKeys = new Set(s.lines.filter((line) => line.state === 'matched').map((line) => line.key));
     const pairedKeys = new Set(s.lines.filter((line) => line.state === 'amount').map((line) => line.key));
-    const isDone = (entry: StatementEntry) => entry.checked || matchedKeys.has(entry.key);
+    const isDone = (entry: StatementEntry) => matchedKeys.has(entry.key) || (ticks[entry.key] ?? entry.checked);
     const doneCount = s.entries.filter(isDone).length;
     const hasLines = s.lines.length > 0;
     const unmatched = hasLines ? s.entries.filter((entry) => !isDone(entry) && !pairedKeys.has(entry.key)) : [];
-    const lineFixes = s.lines.filter((line) => ['missing', 'elsewhere', 'amount'].includes(line.state)).length;
+    const lineFixes = s.lines.filter(needsLook).length;
     const fixCount = lineFixes + unmatched.length;
-    const difference = s.bankTotal == null ? null : Math.round((s.bankTotal - s.amount) * 100) / 100;
+    const difference = s.bankTotal == null ? null : Math.round((s.bankTotal - s.expected) * 100) / 100;
     const allGood = s.entries.length > 0 && doneCount === s.entries.length && fixCount === 0 && !difference;
     const ignored = s.lines.flatMap((line, index) => (line.state === 'ignored' ? [{ line, index }] : []));
 
     const actions: StatementActions = {
-        busy,
+        busy: locked,
         onIgnore: (index, on) =>
             void run(() => ignoreStatementLine(account.id, s.period, index, on), on ? 'Line ignored' : 'Line is back'),
-        onCheck: (key, checked) => void run(() => checkStatementEntry(account.id, s.period, key, checked), ''),
+        onCheck: (key, checked) => tick(s.period, key, checked),
         onMove: (key, moveTo) => void run(() => moveStatementEntry(account.id, s.period, key, moveTo), 'Moved'),
         onMoveOn: (key) =>
             void run(
@@ -173,6 +220,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                     // A foreign charge is confirmed, so its bill learns the price too.
                     else if (entry.confirmBillId != null) await confirmRecurringCharge(entry.confirmBillId, entry.id, amount);
                     else await updateExpenseTransaction(entry.id, { amount });
+                    return fetchCardStatement(account.id, s.period);
                 },
                 'Amount changed',
                 true
@@ -180,13 +228,13 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
     };
 
     return (
-        <section className="card stmt" aria-label={`${account.name} statement`} aria-busy={busy}>
+        <section className="card stmt" aria-label={`${account.name} statement`} aria-busy={locked}>
             <div className="stmt-head">
                 <button
                     type="button"
                     className="stmt-nav"
                     aria-label="Statement before"
-                    disabled={s.period <= view.firstPeriod}
+                    disabled={locked || s.period <= view.firstPeriod}
                     onClick={() => open(shiftMonth(s.period, -1))}
                 >
                     ‹
@@ -201,7 +249,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                     type="button"
                     className="stmt-nav"
                     aria-label="Statement after"
-                    disabled={s.period >= view.openPeriod}
+                    disabled={locked || s.period >= view.openPeriod}
                     onClick={() => open(shiftMonth(s.period, 1))}
                 >
                     ›
@@ -231,7 +279,19 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                 </div>
             </dl>
 
-            {s.paid > 0 && s.left > 0 && (
+            {(s.carried !== 0 || s.expected !== roundMoney(s.amount + s.carried)) && (
+                <p className="stmt-soft">
+                    {s.carried > 0 && `${formatMYR(s.carried)} was not paid on the statement before. `}
+                    {s.carried < 0 && `${formatMYR(-s.carried)} too much was paid before. `}
+                    {s.expected !== roundMoney(s.amount + s.carried) &&
+                        `${formatMYR(roundMoney(s.amount + s.carried - s.expected))} was paid before it ${isOpen ? 'closes' : 'closed'}. `}
+                    So the total {isOpen ? 'is now' : 'should be'} {formatMYR(s.expected)}.
+                </p>
+            )}
+            {s.status === 'past' && (
+                <p className="stmt-soft">{formatMYR(s.left)} was not paid in time, so it is on the next statement.</p>
+            )}
+            {s.paid > 0 && s.left > 0 && s.status !== 'past' && (
                 <p className="stmt-soft">
                     {formatMYR(s.paid)} paid, {formatMYR(s.left)} left.
                 </p>
@@ -244,8 +304,8 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
             {difference !== null && difference !== 0 && (
                 <p className="stmt-diff">
                     The bank’s total is <strong>{formatMYR(Math.abs(difference))}</strong>{' '}
-                    {difference > 0 ? 'more' : 'less'} than you logged.
-                    {fixCount === 0 && ' It may include an amount left from an earlier statement.'}
+                    {difference > 0 ? 'more' : 'less'} than it should be from what you logged.
+                    {fixCount === 0 && ' Look for a fee, interest or cashback on it that is not logged.'}
                 </p>
             )}
             {allGood && !isOpen && (
@@ -259,25 +319,26 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                     {(s.left > 0 || isOpen) && (
                         <button
                             type="button"
-                            className={isOpen ? 'btn-secondary' : 'btn-primary'}
-                            disabled={busy}
+                            className={isOpen || s.status === 'past' ? 'btn-secondary' : 'btn-primary'}
+                            disabled={locked}
                             onClick={() => setForm('pay')}
                         >
-                            {isOpen ? 'Pay early' : s.paid > 0 ? 'Pay the rest' : `Pay ${formatMYR(s.left)}`}
+                            {isOpen ? 'Pay early' : s.status === 'past' ? 'Log an old payment' : s.paid > 0 ? 'Pay the rest' : `Pay ${formatMYR(s.left)}`}
                         </button>
                     )}
                     {!isOpen && (
-                        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setForm('match')}>
+                        <button type="button" className="btn-secondary" disabled={locked} onClick={() => setForm('match')}>
                             {hasLines ? 'Paste again' : 'Match with bank statement'}
                         </button>
                     )}
-                    <button type="button" className="btn-secondary" disabled={busy} onClick={() => setForm('dates')}>
+                    <button type="button" className="btn-secondary" disabled={locked} onClick={() => setForm('dates')}>
                         Dates
                     </button>
                 </div>
             )}
             {form === 'pay' && (
                 <StatementPay
+                    key={`${s.period} ${s.left} ${hidden}`}
                     statement={s}
                     today={view.today}
                     usualAccount={view.usualAccount ?? ''}
@@ -289,14 +350,21 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                     onCancel={() => setForm(null)}
                 />
             )}
-            {form === 'match' && <StatementMatchForm statement={s} onSaved={show} onCancel={() => setForm(null)} />}
+            {form === 'match' && (
+                <StatementMatchForm
+                    key={`${s.period} ${hidden}`}
+                    statement={s}
+                    onSaved={show}
+                    onCancel={() => setForm(null)}
+                />
+            )}
             {form === 'dates' && (
                 <StatementDates
                     accountId={account.id}
                     view={view}
                     onSaved={(next) => {
                         // The periods can be other ones now.
-                        setPeriod(undefined);
+                        wantedRef.current = undefined;
                         show(next);
                         setMessage('Dates saved');
                         onChanged();
@@ -342,7 +410,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                             <button
                                                 type="button"
                                                 className="stmt-btn"
-                                                disabled={busy}
+                                                disabled={locked}
                                                 onClick={() => actions.onMove(payment.key, null)}
                                             >
                                                 Put back by its date
@@ -352,7 +420,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                                 <button
                                                     type="button"
                                                     className="stmt-btn"
-                                                    disabled={busy}
+                                                    disabled={locked}
                                                     onClick={() => actions.onMove(payment.key, shiftMonth(s.period, -1))}
                                                 >
                                                     It was for the statement before
@@ -361,7 +429,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                                     <button
                                                         type="button"
                                                         className="stmt-btn"
-                                                        disabled={busy}
+                                                        disabled={locked}
                                                         onClick={() => actions.onMoveOn(payment.key)}
                                                     >
                                                         It was for the one after
@@ -372,7 +440,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                         <button
                                             type="button"
                                             className="stmt-btn stmt-btn--danger"
-                                            disabled={busy}
+                                            disabled={locked}
                                             onClick={() => setRemoving(payment)}
                                         >
                                             Delete
@@ -438,7 +506,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                         <button
                                             type="button"
                                             className="stmt-btn"
-                                            disabled={busy}
+                                            disabled={locked}
                                             onClick={() => actions.onMove(entry.key, null)}
                                         >
                                             Moved here, put back
@@ -467,7 +535,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                 <button
                                     type="button"
                                     className="stmt-btn"
-                                    disabled={busy}
+                                    disabled={locked}
                                     onClick={() => actions.onIgnore(index, false)}
                                 >
                                     Bring back
@@ -489,7 +557,16 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                 onConfirm={() => {
                     const payment = removing;
                     setRemoving(null);
-                    if (payment) void run(async () => void (await deleteIncomeTransaction(payment.id)), 'Payment deleted', true);
+                    if (payment) {
+                        void run(
+                            async () => {
+                                await deleteIncomeTransaction(payment.id);
+                                return fetchCardStatement(account.id, s.period);
+                            },
+                            'Payment deleted',
+                            true
+                        );
+                    }
                 }}
                 onCancel={() => setRemoving(null)}
             />

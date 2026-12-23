@@ -20,7 +20,7 @@ export default function StatementPay({ statement, today, usualAccount, onPaid, o
     const { left } = statement;
     const [amount, setAmount] = useState(hidden || left === 0 ? '' : left.toFixed(2));
     const [from, setFrom] = useState(usualAccount);
-    const [date, setDate] = useState(today);
+    const [date, setDate] = useState(statement.status === 'past' ? (statement.dueDate ?? '') : today);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +43,7 @@ export default function StatementPay({ statement, today, usualAccount, onPaid, o
 
     return (
         <form className="stmt-form" onSubmit={onSubmit}>
-            <h4>Pay {statement.name}</h4>
+            <h4>{statement.status === 'past' ? 'Log an old payment' : `Pay ${statement.name}`}</h4>
             <div className="stmt-fields">
                 <label>
                     Amount (RM)
@@ -70,7 +70,9 @@ export default function StatementPay({ statement, today, usualAccount, onPaid, o
                 </label>
             </div>
             <p className="stmt-soft">
-                {left > 0 && `${formatMYR(left)} is left to pay. `}This only records the payment here. Pay the bank in
+                {statement.status === 'past' &&
+                    'For a payment you made back then and did not log. To pay what is left now, use the latest statement. '}
+                {left > 0 && statement.status !== 'past' && `${formatMYR(left)} is left to pay. `}This only records the payment here. Pay the bank in
                 its own app.
             </p>
             {error && (

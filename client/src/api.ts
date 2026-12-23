@@ -820,6 +820,10 @@ export interface CardStatement {
     status: StatementStatus;
     /** Logged purchases less money back; card payments are left out. */
     amount: number;
+    /** Not paid on the statement before, so owed on this one; below zero when it was paid too much. */
+    carried: number;
+    /** What the bank's total should be: amount and carried, less what was paid before the closing day. */
+    expected: number;
     /** The total printed on the bank's statement, once entered. */
     bankTotal: number | null;
     paid: number;

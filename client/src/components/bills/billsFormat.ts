@@ -6,7 +6,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const STATUS_LABELS: Record<BillStatus, string> = {
     paid: 'Paid',
     confirm: 'Check amount',
-    missing: 'Not logged or late',
+    missing: 'Not logged or not paid',
     due: 'Due',
 };
 
@@ -96,15 +96,20 @@ export function isCardToPay(card: CardStatement) {
     return card.left > 0 && card.status !== 'past';
 }
 
+/** Closed and not paid, on a card without a payment day, so no due date shows it. */
+export function undatedCards(data: BillsTimeline) {
+    return data.statements.filter((card) => card.status === 'due' && !card.dueDate);
+}
+
 /** What the day costs: what is left to pay, or what was paid. */
 export function cardAmount(card: CardStatement) {
-    return isCardToPay(card) ? card.left : card.paid;
+    return card.left > 0 ? card.left : card.paid;
 }
 
 /** The same marks as for bills. */
 export function cardBillStatus(card: CardStatement): BillStatus {
-    if (!isCardToPay(card)) return 'paid';
-    return card.status === 'late' ? 'missing' : 'due';
+    if (card.left <= 0) return 'paid';
+    return card.status === 'late' || card.status === 'past' ? 'missing' : 'due';
 }
 
 export function dayId(date: string) {

@@ -1,13 +1,14 @@
 import { Router, type Request, type Response } from 'express';
 import { loadPaymentAccounts, resolvePaymentMethod } from '../../agent/config/paymentMethods';
 import { isIncomeInputError } from '../../agent/services/incomeService';
-import { isValidStatementDay, updatePaymentAccount } from '../../agent/services/paymentAccountService';
+import { getPaymentAccountById, isValidStatementDay, updatePaymentAccount } from '../../agent/services/paymentAccountService';
 import {
     getCardStatement,
     ignoreLine,
     isMissingTable,
     markEntry,
     payStatement,
+    relabelStatements,
     saveDueDay,
     saveStatement,
     StatementError,
@@ -26,7 +27,12 @@ function parseLines(value: unknown): StatementLine[] | null {
     if (!Array.isArray(value) || value.length > MAX_LINES) return null;
     const lines = value.map((line): StatementLine | null =>
         line && isValidDate(line.date) && isMoney(line.amount) && line.amount !== 0 && typeof line.description === 'string'
-            ? { date: line.date, description: line.description.trim().slice(0, 200), amount: Math.round(line.amount * 100) / 100 }
+            ? {
+                  date: line.date,
+                  description: line.description.trim().slice(0, 200),
+                  amount: Math.round(line.amount * 100) / 100,
+                  ...(line.ignored === true && { ignored: true }),
+              }
             : null
     );
     return lines.every((line) => line !== null) ? lines : null;
@@ -68,7 +74,9 @@ router.put('/:id/dates', handle(async (id, req) => {
     if (!isValidStatementDay(statementDay)) throw new StatementError('Statement day must be from 1 to 31');
     if (dueDay != null && !isValidStatementDay(dueDay)) throw new StatementError('Payment day must be from 1 to 31');
     await saveDueDay(id, dueDay ?? null);
+    const oldDay = (await getPaymentAccountById(id))?.statementDay;
     await updatePaymentAccount(id, { statementDay });
+    if (oldDay != null) await relabelStatements(id, oldDay, statementDay);
     await loadPaymentAccounts();
     return undefined;
 }));

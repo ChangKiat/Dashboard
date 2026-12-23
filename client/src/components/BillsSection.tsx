@@ -6,7 +6,7 @@ import { useRefreshSignal } from '../hooks/useRefreshSignal';
 import BillsDays from './bills/BillsDays';
 import BillsMonth from './bills/BillsMonth';
 import BillsSummary from './bills/BillsSummary';
-import { canLog, cardPaymentsOf, clockTime, isCardToPay, isToPay, type BillFilter, type BillResult } from './bills/billsFormat';
+import { canLog, cardPaymentsOf, clockTime, isCardToPay, isToPay, undatedCards, type BillFilter, type BillResult } from './bills/billsFormat';
 import MonthPicker from './MonthPicker';
 import '../bills.css';
 
@@ -71,6 +71,7 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
 
     const data = loaded?.month === month ? loaded : null;
     const cardPayments = data && showCards ? cardPaymentsOf(data) : [];
+    const undated = data && showCards ? undatedCards(data) : [];
 
     function changeMonth(next: string) {
         setMonth(next);
@@ -88,7 +89,10 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
     function pickDay(date: string) {
         const bills = data?.bills.filter((bill) => bill.date === date) ?? [];
         const cards = cardPayments.filter((card) => card.dueDate === date);
-        const inFilter = [...bills.map(isToPay), ...cards.map(isCardToPay)].some((toPay) => (filter === 'topay') === toPay);
+        const inFilter =
+            filter === 'topay'
+                ? bills.some(isToPay) || cards.some(isCardToPay)
+                : bills.some((bill) => !isToPay(bill)) || cards.some((card) => card.left <= 0);
         if (filter !== 'all' && !inFilter) setFilter('all');
         if (data && date < data.today && bills.every((bill) => bill.status === 'paid')) setShowEarlier(true);
         setPicked({ date });
@@ -100,11 +104,11 @@ export default function BillsSection(_props: { onOpenTab: (tab: TabId) => void }
     );
 
     const counts = data && {
-        all: data.bills.length + cardPayments.length,
-        topay: data.bills.filter(isToPay).length + cardPayments.filter(isCardToPay).length,
+        all: data.bills.length + cardPayments.length + undated.length,
+        topay: data.bills.filter(isToPay).length + cardPayments.filter(isCardToPay).length + undated.length,
         paid:
             data.bills.filter((bill) => !isToPay(bill)).length +
-            cardPayments.filter((card) => !isCardToPay(card)).length,
+            cardPayments.filter((card) => card.left <= 0).length,
     };
     const isEmpty = data && data.bills.length + data.statements.length + data.cardPayments.length + data.salary.length === 0;
 

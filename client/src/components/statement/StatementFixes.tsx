@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MatchedLine, StatementDetail, StatementEntry } from '../../api';
 import { useAddRecord } from '../../hooks/useAddRecord';
-import { useFormatMYR } from '../../hooks/useAmountVisibility';
+import { useAmountVisibility, useFormatMYR } from '../../hooks/useAmountVisibility';
 import { shortDate } from '../bills/billsFormat';
 import { sentenceCase } from './statementFormat';
 
@@ -12,6 +12,11 @@ export interface StatementActions {
     onMove: (key: string, moveTo: string | null) => void;
     onMoveOn: (key: string) => void;
     onUseBankAmount: (entry: StatementEntry, amount: number) => void;
+}
+
+/** Lines the user has something to do about. */
+export function needsLook(line: MatchedLine) {
+    return ['missing', 'elsewhere', 'amount'].includes(line.state) || (line.state === 'payment' && line.key === null);
 }
 
 function Fix({ tag, title, sub, children }: { tag: string; title: string; sub: string; children: ReactNode }) {
@@ -39,6 +44,7 @@ export default function StatementFixes({
     actions: StatementActions;
 }) {
     const formatMYR = useFormatMYR();
+    const { hidden } = useAmountVisibility();
     const { openAdd } = useAddRecord();
     const { busy, onIgnore, onCheck, onMove, onMoveOn, onUseBankAmount } = actions;
     // Money in is named, so it is not read as a purchase.
@@ -46,8 +52,11 @@ export default function StatementFixes({
 
     function add(line: MatchedLine) {
         const description = sentenceCase(line.description);
-        const prefill = { amount: Math.abs(line.amount).toFixed(2), description, paymentMethod: statement.name };
-        if (line.amount > 0) openAdd('expense', line.date, prefill);
+        // Not shown while amounts are hidden, so it has to be typed then.
+        const amount = hidden ? '' : Math.abs(line.amount).toFixed(2);
+        const prefill = { amount, description, paymentMethod: statement.name };
+        if (line.state === 'payment') openAdd('transfer', line.date, { ...prefill, description: `Payment to ${statement.name}` });
+        else if (line.amount > 0) openAdd('expense', line.date, prefill);
         else openAdd('income', line.date, { ...prefill, category: /cash ?back|rebate/i.test(description) ? 'Cashback' : 'Other' });
     }
 
@@ -57,11 +66,11 @@ export default function StatementFixes({
                 Ignore
             </button>
         );
-        if (line.state === 'missing') {
+        if (line.state === 'missing' || (line.state === 'payment' && line.key === null)) {
             return (
                 <Fix
                     key={index}
-                    tag="Not logged here"
+                    tag={line.state === 'payment' ? 'Card payment not logged here' : 'Not logged here'}
                     title={line.description}
                     sub={`${shortDate(line.date)}, ${money(line.amount)}`}
                 >

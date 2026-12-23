@@ -18,6 +18,7 @@ import {
     relativeDay,
     shortDate,
     sumBills,
+    undatedCards,
     weekday,
     type BillFilter,
     type BillResult,
@@ -57,8 +58,11 @@ function groupDays({ data, filter, showCards, results }: Pick<Props, 'data' | 'f
     }
     if (showCards) {
         for (const card of cardPaymentsOf(data)) {
-            if (filter === 'all' || (filter === 'topay') === isCardToPay(card)) at(card.dueDate!).payments.push(card);
+            if (filter === 'all' || (filter === 'topay' ? isCardToPay(card) : card.left <= 0)) {
+                at(card.dueDate!).payments.push(card);
+            }
         }
+        if (filter === 'topay') for (const card of undatedCards(data)) at(card.closeDate).statements.push(card);
     }
     if (filter === 'all') {
         for (const row of data.salary) at(row.date).salary.push(row);
@@ -68,7 +72,7 @@ function groupDays({ data, filter, showCards, results }: Pick<Props, 'data' | 'f
 }
 
 export default function BillsDays(props: Props) {
-    const { data, filter, showEarlier, onToggleEarlier, picked, results, onResult } = props;
+    const { data, filter, showCards, showEarlier, onToggleEarlier, picked, results, onResult } = props;
     const formatMYR = useFormatMYR();
     const listRef = useRef<HTMLOListElement>(null);
     const { today } = data;
@@ -91,19 +95,30 @@ export default function BillsDays(props: Props) {
                   (day) =>
                       day.date < today &&
                       day.bills.every((bill) => bill.status === 'paid' && !results[billKey(bill)]) &&
-                      !day.payments.some(isCardToPay) &&
+                      !day.payments.some((card) => card.left > 0) &&
                       !day.statements.some(isCardToPay)
               )
             : [];
     const earlierBills = earlier.flatMap((day) => day.bills);
     const visible = showEarlier ? days : days.filter((day) => !earlier.includes(day));
-    const nothingToday = !data.bills.some((bill) => bill.date === today);
+    const earlierCards = earlier.flatMap((day) => day.payments);
+    const earlierText = [
+        earlierBills.length > 0 && `${plural(earlierBills.length, 'bill')}, ${formatMYR(sumBills(earlierBills))}`,
+        earlierCards.length > 0 &&
+            `${plural(earlierCards.length, 'card payment')}, ${formatMYR(earlierCards.reduce((sum, card) => sum + card.paid, 0))}`,
+    ].filter(Boolean);
+    const nothingToday =
+        !data.bills.some((bill) => bill.date === today) &&
+        !data.cardPayments.some((card) => card.dueDate === today && isCardToPay(card));
+    const cardsHidden = !showCards && [...data.cardPayments, ...undatedCards(data)].some(isCardToPay);
 
     if (days.length === 0) {
         return (
             <p className="bills-card bills-empty">
                 {filter === 'topay'
-                    ? 'Nothing left to pay this month.'
+                    ? cardsHidden
+                        ? 'No bills left to pay this month. Turn on Cards to see the cards to pay.'
+                        : 'Nothing left to pay this month.'
                     : filter === 'paid'
                       ? 'No bills paid yet this month.'
                       : 'Nothing to show. Turn on cards to see when to pay them.'}
@@ -130,9 +145,7 @@ export default function BillsDays(props: Props) {
             {earlier.length > 0 && (
                 <li className="bills-earlier">
                     <span>
-                        {earlierBills.length > 0
-                            ? `${earlierBills.length} paid earlier, ${formatMYR(sumBills(earlierBills))}`
-                            : 'Earlier this month'}
+                        {earlierText.length > 0 ? `Paid earlier: ${earlierText.join(', and ')}` : 'Earlier this month'}
                     </span>
                     <button
                         type="button"
@@ -209,7 +222,7 @@ export default function BillsDays(props: Props) {
                                                 {shortDate(card.periodStart)} to {shortDate(card.closeDate)}
                                                 {isCardToPay(card) &&
                                                     card.status !== 'open' &&
-                                                    (card.dueDate ? `, pay by ${shortDate(card.dueDate)}` : ', not paid yet')}
+                                                    (card.dueDate ? `, pay by ${shortDate(card.dueDate)}` : `, ${formatMYR(card.left)} to pay`)}
                                             </span>
                                         </div>
                                         <div className="bills-row-money">

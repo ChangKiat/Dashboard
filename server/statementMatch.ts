@@ -18,7 +18,8 @@ export interface MatchEntry {
 }
 
 /**
- * matched: logged with the same amount. payment: a card payment, which settles an earlier statement.
+ * matched: logged with the same amount. payment: a card payment, which settles an earlier statement; without a
+ * key it is not logged.
  * elsewhere: logged, but on another statement. amount: logged with another amount. missing: not logged.
  */
 export type LineState = 'matched' | 'payment' | 'elsewhere' | 'amount' | 'missing' | 'ignored';
@@ -33,6 +34,7 @@ export interface LineMatch {
 const DAYS_BEFORE = 3;
 const DAYS_AFTER = 10;
 
+const MONEY_BACK_WORDS = /\b(refund|reversal|rebate|cash ?back|bayaran balik)\b/i;
 const PAYMENT_WORDS = /\b(payment|pymt|pmt|bayaran|thank you|terima kasih)\b/i;
 
 const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
@@ -80,19 +82,41 @@ export function matchLines(
                 if (used.has(entry.key) || !inWindow(line, entry) || line.amount > 0 !== entry.amount > 0) return [];
                 const alike = likeness(line.description, entry.description);
                 if (!fits(line, entry, alike)) return [];
-                const gap = Math.abs(dayNumber(line.date) - dayNumber(entry.date));
-                return [{ index, key: entry.key, cost: gap - alike * 1.5 }];
+                const gap = dayNumber(line.date) - dayNumber(entry.date);
+                // The bank is rarely earlier than the purchase.
+                return [{ index, key: entry.key, cost: (gap < 0 ? 1 - gap : gap) - alike * 1.5 }];
             });
         });
         pairs.sort((a, b) => a.cost - b.cost || a.index - b.index);
-        for (const { index, key } of pairs) {
-            if (result[index] || used.has(key)) continue;
+        const lineOf = new Map<string, number>();
+        const give = (index: number, key: string) => {
             result[index] = { state, key };
             used.add(key);
+            lineOf.set(key, index);
+        };
+        for (const { index, key } of pairs) {
+            if (!result[index] && !used.has(key)) give(index, key);
+        }
+        // A line left over may still fit when the line that has its entry can take another one.
+        const makeRoom = (index: number, tried: Set<string>): boolean => {
+            for (const { key } of pairs.filter((p) => p.index === index)) {
+                if (tried.has(key)) continue;
+                tried.add(key);
+                const holder = lineOf.get(key);
+                if (holder === undefined || makeRoom(holder, tried)) {
+                    give(index, key);
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const index of new Set(pairs.map((p) => p.index))) {
+            if (!result[index]) makeRoom(index, new Set());
         }
     }
     const sameAmount = (line: StatementLine, entry: MatchEntry) => sen(line.amount) === sen(entry.amount);
-    const saysPayment = (line: StatementLine) => line.amount < 0 && PAYMENT_WORDS.test(line.description);
+    const saysPayment = (line: StatementLine) => 
+        line.amount < 0 && PAYMENT_WORDS.test(line.description) && !MONEY_BACK_WORDS.test(line.description);
 
     pair('payment', payments, (line, entry) => saysPayment(line) && sameAmount(line, entry));
     pair('matched', entries, sameAmount);

@@ -52,10 +52,14 @@ export interface CardStatement {
     status: StatementStatus;
     /** Logged purchases less money back; card payments are left out. */
     amount: number;
+    /** Not paid on the statement before, so owed on this one; below zero when it was paid too much. */
+    carried: number;
+    /** What the bank's total should be: amount and carried, less what was paid before the closing day. */
+    expected: number;
     /** The total printed on the bank's statement, once entered. */
     bankTotal: number | null;
     paid: number;
-    /** Still to pay: the bank's total, or the logged amount without one, less what was paid. */
+    /** Still to pay: the bank's total, or the expected one without it, less what was paid from the closing day on. */
     left: number;
 }
 
@@ -176,7 +180,18 @@ function openCard(account: PaymentAccount, day: number, rows: Transactions, save
     const dueDay = saved.dueDays.get(account.id) ?? null;
     const openPeriod = periodOfCharge(day, today);
 
+    const firstPeriod = placed.reduce((first, entry) => (entry.period < first ? entry.period : first), openPeriod);
+    const summaries = new Map<string, CardStatement & { rest: number }>();
+
     function summary(period: string): CardStatement {
+        const { rest: _, ...statement } = summarize(period);
+        return statement;
+    }
+
+    /** `rest` is what is left with its sign: below zero when too much was paid. */
+    function summarize(period: string): CardStatement & { rest: number } {
+        const known = summaries.get(period);
+        if (known) return known;
         const closeDate = closeOf(day, period);
         const dueDate = dueDay == null ? null : dueDateAfter(closeDate, dueDay);
         const own = placed.filter((entry) => entry.period === period);
@@ -184,14 +199,21 @@ function openCard(account: PaymentAccount, day: number, rows: Transactions, save
         const paid = roundMoney(own.filter(isPayment).reduce((sum, e) => sum + e.amount, 0));
         const printed = savedStatements.get(period)?.bankTotal;
         const bankTotal = printed == null ? null : parseFloat(printed);
-        const left = Math.max(0, roundMoney((bankTotal ?? amount) - paid));
+        // The bank's total already has payments from before the closing day taken off.
+        const early = own.filter((e) => isPayment(e) && e.date < closeDate).reduce((sum, e) => sum + e.amount, 0);
+        const before = period > firstPeriod ? summarize(shiftMonth(period, -1)).rest : 0;
+        // What is still to pay on the closed statement is asked for there, not again on the open one.
+        const carried = period >= openPeriod ? Math.min(0, before) : before;
+        const expected = roundMoney(amount + carried - early);
+        const rest = roundMoney((bankTotal ?? expected) - (paid - early));
+        const left = Math.max(0, rest);
         let status: StatementStatus = 'paid';
         if (period >= openPeriod) status = 'open';
         else if (left > 0) {
             if (period < shiftMonth(openPeriod, -1)) status = 'past';
             else status = dueDate && dueDate < today ? 'late' : 'due';
         }
-        return {
+        const result = {
             accountId: account.id,
             name: account.name,
             period,
@@ -201,20 +223,34 @@ function openCard(account: PaymentAccount, day: number, rows: Transactions, save
             dueDate,
             status,
             amount,
+            carried,
+            expected,
             bankTotal,
             paid,
             left,
+            rest,
         };
+        summaries.set(period, result);
+        return result;
+    }
+
+    /** Entries a line pasted for `period` already stands for. */
+    function matchedOn(period: string): (string | null)[] {
+        const lines = savedStatements.get(period)?.lines ?? [];
+        if (lines.length === 0) return [];
+        const own = placed.filter((entry) => entry.period === period && !isPayment(entry));
+        return matchLines(lines, own.map(toMatch), [], placed.filter(isPayment).map(toMatch))
+            .filter((match) => match.state === 'matched')
+            .map((match) => match.key);
     }
 
     function detail(period: string): StatementDetail {
         const own = placed.filter((entry) => entry.period === period);
         const charges = own.filter((entry) => !isPayment(entry));
+        const around = [shiftMonth(period, -1), shiftMonth(period, 1)];
+        const taken = new Set(around.flatMap(matchedOn));
         const nearby = placed.filter(
-            (entry) =>
-                !isPayment(entry) &&
-                !entry.checked &&
-                (entry.period === shiftMonth(period, -1) || entry.period === shiftMonth(period, 1))
+            (entry) => !isPayment(entry) && !entry.checked && !taken.has(entry.key) && around.includes(entry.period)
         );
         const lines = savedStatements.get(period)?.lines ?? [];
         const matches = matchLines(lines, charges.map(toMatch), nearby.map(toMatch), placed.filter(isPayment).map(toMatch));
@@ -250,7 +286,6 @@ function openCard(account: PaymentAccount, day: number, rows: Transactions, save
         };
     }
 
-    const firstPeriod = placed.reduce((first, entry) => (entry.period < first ? entry.period : first), openPeriod);
     // Entries come newest first.
     const lastPayment = placed.find(isPayment);
     const paidFrom = rows.incomeRows.find((row) => row.id === lastPayment?.id)?.fromPaymentMethod;
@@ -337,6 +372,49 @@ export async function saveDueDay(accountId: number, dueDay: number | null) {
         .onConflictDoUpdate({ target: cardDueDays.accountId, set: { dueDay }, setWhere: ownedBy(cardDueDays) });
 }
 
+/**
+ * Saved totals, lines and moved entries are kept by month label, and a label can mean other dates once the
+ * statement day changes (day 1 closes a month earlier). Puts them on the statement that closes nearest.
+ */
+export async function relabelStatements(accountId: number, oldDay: number, newDay: number) {
+    const label = todayInKL().slice(0, 7);
+    const distance = (by: number) =>
+        Math.abs(Date.parse(closeOf(newDay, shiftMonth(label, by))) - Date.parse(closeOf(oldDay, label)));
+    const by = [0, -1, 1].reduce((best, next) => (distance(next) < distance(best) ? next : best));
+    if (by === 0) return;
+    try {
+        await requireDb().transaction(async (tx) => {
+            const ofCard = and(ownedBy(cardStatements), eq(cardStatements.accountId, accountId));
+            // Taken out and put back, because moving them one by one would run into the next month's row.
+            const rows = await tx.delete(cardStatements).where(ofCard).returning();
+            if (rows.length > 0) {
+                await tx.insert(cardStatements).values(
+                    rows.map((row) => ({ ...row, userId: currentUserId(), period: shiftMonth(row.period, by) }))
+                );
+            }
+            const entries = await tx
+                .select()
+                .from(cardStatementEntries)
+                .where(and(ownedBy(cardStatementEntries), eq(cardStatementEntries.accountId, accountId)));
+            for (const { entryKey, period } of entries) {
+                if (period == null) continue;
+                await tx
+                    .update(cardStatementEntries)
+                    .set({ period: shiftMonth(period, by) })
+                    .where(
+                        and(
+                            ownedBy(cardStatementEntries),
+                            eq(cardStatementEntries.accountId, accountId),
+                            eq(cardStatementEntries.entryKey, entryKey)
+                        )
+                    );
+            }
+        });
+    } catch (error) {
+        if (!isMissingTable(error)) throw error;
+    }
+}
+
 export async function saveStatement(
     accountId: number,
     period: string,
@@ -400,7 +478,17 @@ export async function payStatement(
     try {
         const account = await requireCard(accountId);
         if (account.statementDay == null) throw new StatementError('Set the statement day first');
-        const elsewhere = periodOfPayment(account.statementDay, payment.date) !== payment.period;
+        const card = await requireOpenCard(accountId);
+        const own = periodOfPayment(account.statementDay, payment.date);
+        const elsewhere = own !== payment.period;
+        // What was left on an older statement is part of the next one by now, so paying it there would not count.
+        if (elsewhere && payment.period < shiftMonth(card.openPeriod, -1)) {
+            throw new StatementError('A payment on this date belongs to a later statement. Record it there.');
+        }
+        // A second try after a lost answer. Two real ones the same can still be logged as transfers.
+        if (card.placed.some((e) => isPayment(e) && e.date === payment.date && e.amount === payment.amount)) {
+            throw new StatementError('A payment of this amount on this date is already recorded');
+        }
         await requireDb().transaction(async (tx) => {
             const id = await appendIncome(
                 payment.date,
