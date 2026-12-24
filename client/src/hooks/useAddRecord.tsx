@@ -10,17 +10,20 @@ import {
     type ReactNode,
 } from 'react';
 
-import type { ExpenseTransaction } from '../api';
+import type { ExpenseTransaction, Workout } from '../api';
 import { fetchExpenseOverview, fetchExpenseTransactions, fetchIncomeTransactions } from '../api';
+import { shortDate } from '../components/bills/billsFormat';
 import ExpenseRecordModal from '../components/ExpenseRecordModal';
 import IncomeRecordModal from '../components/IncomeRecordModal';
+import WorkoutForm, { type SavedWorkout } from '../components/workouts/WorkoutForm';
 import { todayInKL } from '../utils/dateRange';
 import { currentMonthInKL, shiftMonth } from './useMonth';
 import { usePaymentAccounts } from './usePaymentAccounts';
 import { useRefreshControl } from './useRefreshSignal';
 import '../add-menu.css';
 
-export type AddKind = 'expense' | 'income' | 'transfer';
+type MoneyKind = 'expense' | 'income' | 'transfer';
+export type AddKind = MoneyKind | 'workout';
 
 /** What a new record starts with. */
 export interface AddPrefill {
@@ -33,6 +36,18 @@ export interface AddPrefill {
 interface AddRecord {
     /** Opens the form for a new record, dated today unless `date` is given. */
     openAdd: (kind: AddKind, date?: string, prefill?: AddPrefill) => void;
+    /** Opens a workout to change it, or as the start of a new one today. */
+    openWorkout: (from: { edit: Workout } | { again: Workout }) => void;
+    /** The workout saved last, a new object each time. */
+    savedWorkout: SavedWorkout | null;
+}
+
+interface OpenForm {
+    kind: AddKind;
+    date: string;
+    prefill?: AddPrefill;
+    edit?: Workout;
+    again?: Workout;
 }
 
 const AddRecordContext = createContext<AddRecord | null>(null);
@@ -43,48 +58,71 @@ const SAVED_MESSAGE_MS = 3000;
 export function AddRecordProvider({ children }: { children: ReactNode }) {
     const { requestRefresh } = useRefreshControl();
     const { refresh: refreshAccounts } = usePaymentAccounts();
-    const [open, setOpen] = useState<{ kind: AddKind; date: string; prefill?: AddPrefill } | null>(null);
-    const [saved, setSaved] = useState(false);
+    const [open, setOpen] = useState<OpenForm | null>(null);
+    /** What just happened, shown for a moment. */
+    const [message, setMessage] = useState<string | null>(null);
     const openerRef = useRef<HTMLElement | null>(null);
 
-    const openAdd = useCallback((kind: AddKind, date?: string, prefill?: AddPrefill) => {
+    const show = useCallback((form: OpenForm) => {
         openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setSaved(false);
-        setOpen({ kind, date: date ?? todayInKL(), prefill });
+        setMessage(null);
+        setOpen(form);
     }, []);
-    const value = useMemo(() => ({ openAdd }), [openAdd]);
+    const openAdd = useCallback(
+        (kind: AddKind, date?: string, prefill?: AddPrefill) => show({ kind, date: date ?? todayInKL(), prefill }),
+        [show]
+    );
+    const openWorkout = useCallback(
+        (from: { edit: Workout } | { again: Workout }) => show({ kind: 'workout', date: todayInKL(), ...from }),
+        [show]
+    );
+    const [savedWorkout, setSavedWorkout] = useState<SavedWorkout | null>(null);
+    const value = useMemo(() => ({ openAdd, openWorkout, savedWorkout }), [openAdd, openWorkout, savedWorkout]);
 
     const close = () => {
         setOpen(null);
         openerRef.current?.focus({ preventScroll: true });
     };
 
-    const handleSaved = () => {
-        setSaved(true);
+    const handleSaved = (text: string) => {
+        setMessage(text);
         requestRefresh();
+    };
+    const handleWorkoutSaved = (workout: SavedWorkout | null) => {
+        handleSaved(workout ? `Saved for ${shortDate(workout.date)}` : 'Deleted');
+        if (workout) setSavedWorkout(workout);
+    };
+    const handleMoneySaved = () => {
+        handleSaved('Saved');
         void refreshAccounts();
     };
 
     useEffect(() => {
-        if (!saved) return;
-        const timer = setTimeout(() => setSaved(false), SAVED_MESSAGE_MS);
+        if (!message) return;
+        const timer = setTimeout(() => setMessage(null), SAVED_MESSAGE_MS);
         return () => clearTimeout(timer);
-    }, [saved]);
+    }, [message]);
 
     return (
         <AddRecordContext.Provider value={value}>
             {children}
             {open && (
-                <AddRecordForm
-                    kind={open.kind}
-                    date={open.date}
-                    prefill={open.prefill}
-                    onClose={close}
-                    onSaved={handleSaved}
-                />
+                <AddDialog label={open.edit ? 'Edit workout' : 'Add a record'}>
+                    {open.kind === 'workout' ? (
+                        <WorkoutForm date={open.date} edit={open.edit} again={open.again} onClose={close} onSaved={handleWorkoutSaved} />
+                    ) : (
+                        <AddRecordForm
+                            kind={open.kind}
+                            date={open.date}
+                            prefill={open.prefill}
+                            onClose={close}
+                            onSaved={handleMoneySaved}
+                        />
+                    )}
+                </AddDialog>
             )}
             <div className="add-status" role="status">
-                {saved && <span className="add-saved">Saved</span>}
+                {message && <span className="add-saved">{message}</span>}
             </div>
         </AddRecordContext.Provider>
     );
@@ -96,8 +134,52 @@ export function useAddRecord(): AddRecord {
     return value;
 }
 
+/** Covers the page while a form is open. */
+function AddDialog({ label, children }: { label: string; children: ReactNode }) {
+    const dialogRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        dialogRef.current?.focus({ preventScroll: true });
+    }, []);
+
+    // Tab stays inside the form while it covers the page.
+    const keepFocusInside = (e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== 'Tab') return;
+        // A question over the form keeps it to itself.
+        const area = e.currentTarget.querySelector('[role="alertdialog"]') ?? e.currentTarget;
+        const fields = area.querySelectorAll<HTMLElement>(
+            'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)'
+        );
+        if (fields.length === 0) return;
+        const first = fields[0];
+        const last = fields[fields.length - 1];
+        const current = document.activeElement;
+        if (e.shiftKey && (current === first || current === e.currentTarget)) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && current === last) {
+            e.preventDefault();
+            first.focus();
+        }
+    };
+
+    return (
+        <div
+            ref={dialogRef}
+            className="add-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={label}
+            tabIndex={-1}
+            onKeyDown={keepFocusInside}
+        >
+            {children}
+        </div>
+    );
+}
+
 interface FormProps {
-    kind: AddKind;
+    kind: MoneyKind;
     date: string;
     prefill?: AddPrefill;
     onClose: () => void;
@@ -106,15 +188,10 @@ interface FormProps {
 
 /** The form itself opens at once; the category and expense lists fill in when they arrive. */
 function AddRecordForm({ kind, date, prefill, onClose, onSaved }: FormProps) {
-    const dialogRef = useRef<HTMLDivElement>(null);
     const [variableCategories, setVariableCategories] = useState<string[]>([]);
     const [recentExpenses, setRecentExpenses] = useState<ExpenseTransaction[]>([]);
     const [incomeCategories, setIncomeCategories] = useState<string[]>([]);
     const expenseCategories = useMemo(() => recentExpenses.map((e) => e.category), [recentExpenses]);
-
-    useEffect(() => {
-        dialogRef.current?.focus({ preventScroll: true });
-    }, []);
 
     useEffect(() => {
         if (kind === 'transfer') return;
@@ -152,58 +229,27 @@ function AddRecordForm({ kind, date, prefill, onClose, onSaved }: FormProps) {
         };
     }, [kind]);
 
-    // Tab stays inside the form while it covers the page.
-    const keepFocusInside = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key !== 'Tab') return;
-        const fields = e.currentTarget.querySelectorAll<HTMLElement>(
-            'input:not(:disabled), select:not(:disabled), button:not(:disabled)'
-        );
-        if (fields.length === 0) return;
-        const first = fields[0];
-        const last = fields[fields.length - 1];
-        const current = document.activeElement;
-        if (e.shiftKey && (current === first || current === e.currentTarget)) {
-            e.preventDefault();
-            last.focus();
-        } else if (!e.shiftKey && current === last) {
-            e.preventDefault();
-            first.focus();
-        }
-    };
-
-    return (
-        <div
-            ref={dialogRef}
-            className="add-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Add a record"
-            tabIndex={-1}
-            onKeyDown={keepFocusInside}
-        >
-            {kind === 'expense' ? (
-                <ExpenseRecordModal
-                    entry={null}
-                    defaultDate={date}
-                    prefill={prefill}
-                    variableCategories={variableCategories}
-                    usedCategories={expenseCategories}
-                    onClose={onClose}
-                    onSaved={onSaved}
-                />
-            ) : (
-                <IncomeRecordModal
-                    entry={null}
-                    kind={kind}
-                    defaultDate={date}
-                    prefill={prefill}
-                    defaultCategory={prefill?.category ?? 'Salary'}
-                    usedCategories={incomeCategories}
-                    recentExpenses={recentExpenses}
-                    onClose={onClose}
-                    onSaved={onSaved}
-                />
-            )}
-        </div>
+    return kind === 'expense' ? (
+            <ExpenseRecordModal
+                entry={null}
+                defaultDate={date}
+                prefill={prefill}
+                variableCategories={variableCategories}
+                usedCategories={expenseCategories}
+                onClose={onClose}
+                onSaved={onSaved}
+            />
+        ) : (
+            <IncomeRecordModal
+                entry={null}
+                kind={kind}
+                defaultDate={date}
+                prefill={prefill}
+                defaultCategory={prefill?.category ?? 'Salary'}
+                usedCategories={incomeCategories}
+                recentExpenses={recentExpenses}
+                onClose={onClose}
+                onSaved={onSaved}
+            />
     );
 }

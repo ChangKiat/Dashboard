@@ -38,9 +38,9 @@ function Meter({ label, value, target, unit }: { label: string; value: number; t
     );
 }
 
-function Fact({ tab, label, value, sub }: { tab: TabId; label: string; value: string; sub: string }) {
+function Fact({ tab, day, label, value, sub }: { tab: TabId; day?: string; label: string; value: string; sub: string }) {
     return (
-        <a className="home-row" href={`#${tab}`}>
+        <a className="home-row" href={day ? `#${tab}/${day}` : `#${tab}`}>
             <span className="home-row-text">
                 <span>{label}</span>
                 <span className="home-soft">{sub}</span>
@@ -82,6 +82,7 @@ export default function HealthCard({ today, health }: { today: string; health: C
                     />
                     <Fact
                         tab="workouts"
+                        day={workout[0]?.date}
                         label="Last workout"
                         value={workoutName ? `${workoutName}${others > 0 ? ` and ${others} more` : ''}` : 'None'}
                         sub={workout[0] ? `Done ${ago(workout[0].date, today)}` : 'Nothing in the last 60 days'}

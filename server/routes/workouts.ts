@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import {
     countWorkoutSessions,
     deleteWorkout,
@@ -9,7 +9,7 @@ import {
     normalizeWeightsKg,
     updateWorkout,
 } from '../../agent/services/gymService';
-import { enumerateDates, parseDateRange } from '../dateUtils';
+import { enumerateDates, parseDateRange, parseMonth, todayInKL } from '../dateUtils';
 import {
     computePersonalRecords,
     countExercises,
@@ -22,6 +22,15 @@ import {
     isValidDate,
     parseIdParam,
 } from '../validation';
+import {
+    countWorkoutsByDate,
+    getWorkoutForm,
+    getWorkoutOverview,
+    removeWorkout,
+    saveWorkout,
+    WorkoutError,
+    type ExerciseInput,
+} from '../workoutSessions';
 
 const router = Router();
 
@@ -45,6 +54,88 @@ function parseWeightsKgField(value: unknown): {
     return normalizeWeightsKg(positive.length > 0 ? positive : undefined, undefined, undefined);
 }
 
+const MAX_EXERCISES = 60;
+const MAX_SETS = 50;
+
+/** Answers with what `run` gives, or with the reason it could not. */
+function handle(run: (req: Request) => Promise<unknown>) {
+    return async (req: Request, res: Response) => {
+        try {
+            res.json(await run(req));
+        } catch (err) {
+            if (err instanceof WorkoutError) return res.status(400).json({ error: err.message });
+            console.error(`${req.method} /api/workouts${req.path}`, err);
+            res.status(500).json({ error: 'Something went wrong. Please try again.' });
+        }
+    };
+}
+
+/** A number up to `max`, or null when left empty. */
+function optionalNumber(value: unknown, what: string, max: number, whole = false): number | null {
+    if (value == null) return null;
+    const ok = typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max && (!whole || Number.isInteger(value));
+    if (!ok) throw new WorkoutError(`${what} must be a ${whole ? 'whole ' : ''}number from ${whole ? 1 : 'just above 0'} to ${max}`);
+    return value;
+}
+
+function parseExercise(value: unknown): ExerciseInput {
+    const row = (value ?? {}) as Record<string, unknown>;
+    if (!isNonEmptyString(row.exercise)) throw new WorkoutError('Every exercise needs a name');
+    const name = row.exercise.trim().slice(0, 120);
+    const weights = row.weights ?? [];
+    if (!Array.isArray(weights) || weights.length > MAX_SETS || !weights.every((kg) => typeof kg === 'number' && Math.abs(kg) <= 1000 && (kg !== 0 || weights.length > 1))) {
+        throw new WorkoutError(`${name}: check the kg`);
+    }
+    if (row.id !== undefined && !(Number.isInteger(row.id) && (row.id as number) > 0)) throw new WorkoutError('Invalid exercise');
+    return {
+        id: row.id as number | undefined,
+        exercise: name,
+        sets: optionalNumber(row.sets, `${name}: sets`, 100, true),
+        reps: optionalNumber(row.reps, `${name}: reps`, 10_000, true),
+        weights,
+        durationMin: optionalNumber(row.durationMin, `${name}: minutes`, 1440),
+        caloriesBurned: optionalNumber(row.caloriesBurned, `${name}: calories`, 20_000),
+        notes: isNonEmptyString(row.notes) ? row.notes.trim().slice(0, 1000) : null,
+    };
+}
+
+function parseIds(value: unknown): number[] {
+    if (!Array.isArray(value) || !value.every((id) => Number.isInteger(id) && id > 0)) throw new WorkoutError('Invalid workout');
+    return [...new Set(value as number[])];
+}
+
+/** A month of workouts, the month's new bests, and every lift's history. */
+router.get('/overview', handle((req) =>
+    getWorkoutOverview(parseMonth(req.query.month as string | undefined).month, todayInKL())
+));
+
+router.get('/form', handle(() => getWorkoutForm()));
+
+router.put('/session', handle(async (req) => {
+    const body = req.body ?? {};
+    if (!isValidDate(body.date)) throw new WorkoutError('Choose a date');
+    if (body.date > todayInKL()) throw new WorkoutError('That date has not come yet');
+    if (typeof body.sessionId !== 'string' || !/^[\w-]{8,64}$/.test(body.sessionId)) throw new WorkoutError('Invalid workout');
+    if (!Array.isArray(body.exercises) || body.exercises.length === 0) throw new WorkoutError('Add at least one exercise');
+    if (body.exercises.length > MAX_EXERCISES) throw new WorkoutError(`One workout can hold ${MAX_EXERCISES} exercises`);
+    const key = await saveWorkout({
+        date: body.date,
+        label: isNonEmptyString(body.label) ? body.label.trim().slice(0, 80) : null,
+        sessionId: body.sessionId,
+        ids: parseIds(body.ids ?? []),
+        version: typeof body.version === 'string' ? body.version : null,
+        exercises: body.exercises.map(parseExercise),
+    });
+    return { ok: true, key };
+}));
+
+router.delete('/session', handle(async (req) => {
+    const ids = parseIds(req.body?.ids);
+    if (ids.length === 0) throw new WorkoutError('Invalid workout');
+    await removeWorkout(ids);
+    return { ok: true };
+}));
+
 router.get('/daily', async (req, res) => {
     try {
         const { start, end } = parseDateRange(
@@ -53,6 +144,7 @@ router.get('/daily', async (req, res) => {
         );
         const history = await getWorkoutHistory(start, end);
         const grouped = groupWorkoutsByDate(history);
+        const workoutsOn = countWorkoutsByDate(history);
 
         const loadByDate = new Map<string, number>();
         for (const row of history) {
@@ -69,7 +161,7 @@ router.get('/daily', async (req, res) => {
 
         const series = enumerateDates(start, end).map((date) => ({
             date,
-            sessionCount: grouped[date]?.sessionCount ?? 0,
+            sessionCount: workoutsOn.get(date) ?? 0,
             totalSets: grouped[date]?.totalSets ?? 0,
             trainingLoadKg: loadByDate.get(date) ?? null,
             exercises: grouped[date]?.exercises ?? [],
@@ -81,7 +173,7 @@ router.get('/daily', async (req, res) => {
             start,
             end,
             series,
-            totalSessions: countWorkoutSessions(history),
+            totalSessions: [...workoutsOn.values()].reduce((sum, count) => sum + count, 0),
             totalSets,
         });
     } catch (err) {

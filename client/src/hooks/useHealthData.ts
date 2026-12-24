@@ -5,7 +5,6 @@ import type {
     MealEntry,
     NutritionDailyPoint,
     NutritionSettings,
-    PersonalRecord,
     WorkoutDailyPoint,
     WorkoutEntry,
 } from '../api';
@@ -19,7 +18,6 @@ import {
     fetchWorkoutDaily,
     fetchWorkoutExercises,
     fetchWorkoutHistory,
-    fetchWorkoutPRs,
 } from '../api';
 import { computeMacroAdherence } from '../components/MacroAdherenceStrip';
 import { caloriesFromSteps, computeBMR } from '../utils/calorieEstimate';
@@ -33,8 +31,6 @@ export interface HealthData {
     workoutSeries: WorkoutDailyPoint[];
     nutritionSeries: NutritionDailyPoint[];
     topExercises: { exercise: string; count: number }[];
-    weightTrend: Record<string, { date: string; weightKg: number }[]>;
-    prs: PersonalRecord[];
     history: WorkoutEntry[];
     meals: MealEntry[];
     bodyWeightLogs: BodyWeightLogEntry[];
@@ -194,9 +190,52 @@ export function plural(count: number, word: string) {
     return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
+async function loadHealthMonth(month: string, exerciseStats: boolean): Promise<HealthData> {
+    const range = monthToDateRange(month);
+    const [
+        dailyRes,
+        exRes,
+        historyRes,
+        nutritionRes,
+        mealsRes,
+        weightRes,
+        activityRes,
+        settingsRes,
+    ] = await Promise.all([
+        fetchWorkoutDaily(range),
+        exerciseStats ? fetchWorkoutExercises(range) : null,
+        fetchWorkoutHistory(range),
+        fetchNutritionDaily(range),
+        fetchMeals(range),
+        fetchBodyWeightLogs(range),
+        fetchDailyActivityLogs(range),
+        fetchNutritionSettings(),
+    ]);
+
+    return {
+        month,
+        workoutSeries: dailyRes.series,
+        nutritionSeries: nutritionRes.series,
+        topExercises: exRes?.top.slice(0, 8) ?? [],
+        history: historyRes.entries,
+        meals: mealsRes.entries,
+        bodyWeightLogs: weightRes.entries,
+        latestWeight: weightRes.latest,
+        previousWeight: weightRes.previous,
+        dailyActivity: activityRes.entries,
+        nutritionSettings: settingsRes,
+    };
+}
+
+/** A month's data and figures for a report, on any page. */
+export async function loadHealthReport(month: string) {
+    const data = await loadHealthMonth(month, true);
+    return { data, stats: deriveStats(data) };
+}
+
 /**
  * A month of workouts, meals, weigh-ins and steps, shared by the Health tabs.
- * With `exerciseStats: false`, topExercises, weightTrend and prs are not loaded and stay empty.
+ * With `exerciseStats: false`, topExercises is not loaded and stays empty.
  */
 export function useHealthData(month: string, { exerciseStats = true }: { exerciseStats?: boolean } = {}) {
     const [data, setData] = useState<HealthData | null>(null);
@@ -207,47 +246,11 @@ export function useHealthData(month: string, { exerciseStats = true }: { exercis
     shownMonthRef.current = month;
 
     const loadData = useCallback(async () => {
-        const range = monthToDateRange(month);
         // A slow response for a month the user has since left must not replace the current one.
         const isCurrent = () => shownMonthRef.current === month;
-        const [
-            dailyRes,
-            exRes,
-            prsRes,
-            historyRes,
-            nutritionRes,
-            mealsRes,
-            weightRes,
-            activityRes,
-            settingsRes,
-        ] = await Promise.all([
-            fetchWorkoutDaily(range),
-            exerciseStats ? fetchWorkoutExercises(range) : null,
-            exerciseStats ? fetchWorkoutPRs() : null,
-            fetchWorkoutHistory(range),
-            fetchNutritionDaily(range),
-            fetchMeals(range),
-            fetchBodyWeightLogs(range),
-            fetchDailyActivityLogs(range),
-            fetchNutritionSettings(),
-        ]);
+        const next = await loadHealthMonth(month, exerciseStats);
         if (!isCurrent()) return;
-
-        setData({
-            month,
-            workoutSeries: dailyRes.series,
-            nutritionSeries: nutritionRes.series,
-            topExercises: exRes?.top.slice(0, 8) ?? [],
-            weightTrend: exRes?.weightTrend ?? {},
-            prs: prsRes?.prs ?? [],
-            history: historyRes.entries,
-            meals: mealsRes.entries,
-            bodyWeightLogs: weightRes.entries,
-            latestWeight: weightRes.latest,
-            previousWeight: weightRes.previous,
-            dailyActivity: activityRes.entries,
-            nutritionSettings: settingsRes,
-        });
+        setData(next);
 
         // Not awaited, so the page shows as soon as its data is in. If this fails, '' makes the
         // next poll reload and try again.

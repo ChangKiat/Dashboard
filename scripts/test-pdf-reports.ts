@@ -43,7 +43,7 @@ assert.ok(!yearly.body.includes('99999'));
 assert.ok(yearly.body.indexOf('2026-01') < yearly.body.indexOf('2026-02'));
 assert.match(cashflowReport('2026', [], money).body, /N\/A/);
 
-const health: HealthData = { month: '2026-11', workoutSeries: [], nutritionSeries: [], topExercises: [], weightTrend: {}, prs: [], history: [], meals: [], bodyWeightLogs: [], latestWeight: null, previousWeight: null, dailyActivity: [], nutritionSettings: null };
+const health: HealthData = { month: '2026-11', workoutSeries: [], nutritionSeries: [], topExercises: [], history: [], meals: [], bodyWeightLogs: [], latestWeight: null, previousWeight: null, dailyActivity: [], nutritionSettings: null };
 const stats = { trainingDays: 0, sessions: 0, steps: { loggedDays: 0, avg: 0 }, adherence: { loggedDays: 0, proteinHitPct: 0 } } as HealthStats;
 assert.match(healthReport(health, stats, true).body, /No records/);
 assert.match(healthReport(health, stats, false).body, /N\/A/);

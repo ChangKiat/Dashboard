@@ -436,23 +436,9 @@ export interface WorkoutExercisesResponse {
     start: string;
     end: string;
     top: { exercise: string; count: number }[];
-    weightTrend: Record<string, { date: string; weightKg: number }[]>;
     uniqueExercises: number;
     mostTrained: string | null;
     totalSessions: number;
-}
-
-export interface PersonalRecord {
-    exercise: string;
-    weightKg: number;
-    reps: number | null;
-    sets: number | null;
-    date: string;
-}
-
-export interface WorkoutPRsResponse {
-    prs: PersonalRecord[];
-    heaviest: PersonalRecord | null;
 }
 
 export interface WorkoutEntry {
@@ -474,11 +460,67 @@ export interface WorkoutEntry {
     supersetGroup: number | null;
 }
 
-export interface WorkoutSession {
-    sessionId: string;
-    sessionLabel: string | null;
+/** What a lift is measured in. "help" is a machine's assistance in kg, where less is better. */
+export type LiftUnit = 'kg' | 'help' | 'min' | 'reps';
+
+export interface LiftPoint {
     date: string;
-    exercises: WorkoutEntry[];
+    value: number;
+    /** Better than every day before it. */
+    record: boolean;
+}
+
+/** One exercise over time, under all its spellings. */
+export interface Lift {
+    key: string;
+    name: string;
+    unit: LiftUnit;
+    /** Whether a figure can beat another; not for cardio over a distance. */
+    judged: boolean;
+    days: number;
+    /** The first day it was done, with or without a figure. */
+    since: string;
+    best: LiftPoint;
+    last: LiftPoint;
+    /** One a day, oldest first. */
+    points: LiftPoint[];
+}
+
+export interface WorkoutExercise extends Omit<WorkoutEntry, 'date' | 'sessionId' | 'sessionLabel'> {
+    lift: string;
+    unit: LiftUnit | null;
+    value: number | null;
+    /** The same lift's figure the time before. */
+    previous: number | null;
+    record: boolean;
+}
+
+export interface Workout {
+    key: string;
+    date: string;
+    label: string | null;
+    title: string;
+    version: string;
+    exercises: WorkoutExercise[];
+}
+
+export interface WorkoutOverview {
+    month: string;
+    today: string;
+    /** Newest first. */
+    workouts: Workout[];
+    /** Workouts in the month before, up to the same day while this month is running. */
+    countBefore: number;
+    last: { date: string; title: string } | null;
+    records: { lift: string; name: string; unit: LiftUnit; value: number; was: number; date: string }[];
+    /** The ones done most often first. */
+    lifts: Lift[];
+}
+
+export interface WorkoutFormChoices {
+    /** Your kinds of workout, each with its latest exercises. */
+    types: { name: string; date: string; exercises: WorkoutExercise[] }[];
+    exercises: { name: string; spellings: string[]; last: WorkoutExercise & { date: string } }[];
 }
 
 export interface WorkoutHistoryResponse {
@@ -1144,76 +1186,36 @@ export function fetchWorkoutExercises(range: DateRange) {
     return fetchJson<WorkoutExercisesResponse>(`/api/workouts/exercises?${qs(range)}`);
 }
 
-export function fetchWorkoutPRs() {
-    return fetchJson<WorkoutPRsResponse>('/api/workouts/prs');
-}
-
 export function fetchWorkoutHistory(range: DateRange) {
     return fetchJson<WorkoutHistoryResponse>(`/api/workouts/history?${qs(range)}`);
 }
 
-export function createWorkout(
-    fields: Pick<
-        WorkoutEntry,
-        | 'date'
-        | 'exercise'
-        | 'sets'
-        | 'reps'
-        | 'weightKg'
-        | 'weightsKg'
-        | 'durationMin'
-        | 'notes'
-        | 'caloriesBurned'
-        | 'fatBurnG'
-        | 'supersetGroup'
-    > & {
-        sessionId?: string | null;
-        sessionLabel?: string | null;
-    }
-) {
-    return fetchJson<{ ok: true }>('/api/workouts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields),
-    });
+export function fetchWorkoutOverview(month: string) {
+    return fetchJson<WorkoutOverview>(`/api/workouts/overview?month=${month}`);
 }
 
-export function updateWorkout(
-    id: number,
-    fields: Partial<
-        Pick<
-            WorkoutEntry,
-            | 'date'
-            | 'exercise'
-            | 'sets'
-            | 'reps'
-            | 'weightKg'
-            | 'weightsKg'
-            | 'durationMin'
-            | 'notes'
-            | 'caloriesBurned'
-            | 'fatBurnG'
-            | 'sessionId'
-            | 'sessionLabel'
-            | 'supersetGroup'
-        >
-    >
-) {
-    return fetchJson<{ ok: true }>(`/api/workouts/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fields),
-    });
+export function fetchWorkoutForm() {
+    return fetchJson<WorkoutFormChoices>('/api/workouts/form');
 }
 
-export function deleteWorkout(id: number) {
-    return fetchJson<{ ok: true }>(`/api/workouts/${id}`, { method: 'DELETE' });
+/** Saves a whole workout. `ids` are the rows it had before, empty for a new one. */
+export function saveWorkout(workout: {
+    date: string;
+    label: string | null;
+    sessionId: string;
+    ids: number[];
+    /** The version that was changed; null for a new one. */
+    version: string | null;
+    exercises: (Pick<WorkoutEntry, 'exercise' | 'sets' | 'reps' | 'durationMin' | 'caloriesBurned' | 'notes'> & {
+        id?: number;
+        weights: number[];
+    })[];
+}) {
+    return fetchJson<{ ok: true; key: string }>('/api/workouts/session', { method: 'PUT', body: JSON.stringify(workout) });
 }
 
-export function deleteWorkoutSession(sessionId: string) {
-    return fetchJson<{ ok: true }>(`/api/workouts/session/${encodeURIComponent(sessionId)}`, {
-        method: 'DELETE',
-    });
+export function deleteWorkout(ids: number[]) {
+    return fetchJson<{ ok: true }>('/api/workouts/session', { method: 'DELETE', body: JSON.stringify({ ids }) });
 }
 
 export interface NutritionSettings {

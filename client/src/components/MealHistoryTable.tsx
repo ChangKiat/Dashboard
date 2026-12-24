@@ -15,7 +15,7 @@ import {
     parseOptionalNumber,
     parseRequiredNumber,
 } from '../utils/tableFormat';
-import HealthEntryDetailModal from './HealthEntryDetailModal';
+import MealDetailModal from './MealDetailModal';
 import { ChevronRightIcon } from './icons';
 import RecordModal from './RecordModal';
 import RowActions from './RowActions';
@@ -376,8 +376,7 @@ export default function MealHistoryTable({
                     </>
                 )}
                 {viewing && (
-                    <HealthEntryDetailModal
-                        type="meal"
+                    <MealDetailModal
                         entry={viewing}
                         onClose={() => setViewing(null)}
                         onEdit={() => {

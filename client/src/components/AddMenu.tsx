@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useAddRecord, type AddKind } from '../hooks/useAddRecord';
-import { IncomeIcon, PlusIcon, RepeatIcon, ShoppingBagIcon } from './icons';
+import { DumbbellIcon, IncomeIcon, PlusIcon, RepeatIcon, ShoppingBagIcon } from './icons';
 import '../add-menu.css';
 
 const CHOICES: { kind: AddKind; label: string; hint: string; icon: ReactNode }[] = [
     { kind: 'expense', label: 'Expense', hint: 'Money you spent', icon: <ShoppingBagIcon /> },
     { kind: 'income', label: 'Income', hint: 'Salary, cashback, claims', icon: <IncomeIcon /> },
     { kind: 'transfer', label: 'Transfer', hint: 'Between your own accounts', icon: <RepeatIcon /> },
+    { kind: 'workout', label: 'Workout', hint: 'What you did at the gym', icon: <DumbbellIcon /> },
 ];
 
 /** The Add button and what it opens. */

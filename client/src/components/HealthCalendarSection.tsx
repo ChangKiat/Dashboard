@@ -82,7 +82,6 @@ export default function HealthCalendarSection() {
 
                 <DayDetailPanel
                     selectedDate={selectedDate}
-                    workouts={data.history}
                     meals={data.meals}
                     nutritionSeries={data.nutritionSeries}
                     bodyWeightLog={data.bodyWeightLogs.find((l) => l.date === selectedDate) ?? null}

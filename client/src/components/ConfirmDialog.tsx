@@ -21,6 +21,13 @@ export default function ConfirmDialog({
 }: Props) {
     const cancelRef = useRef<HTMLButtonElement>(null);
 
+    // Afterwards the keyboard goes on from where the question came up.
+    useEffect(() => {
+        if (!open) return;
+        const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        return () => opener?.focus({ preventScroll: true });
+    }, [open]);
+
     useEffect(() => {
         if (!open) return;
         const onKeyDown = (e: KeyboardEvent) => {

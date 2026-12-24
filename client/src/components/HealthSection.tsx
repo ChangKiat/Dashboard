@@ -3,6 +3,7 @@ import { useMonth } from '../hooks/useMonth';
 import BodyAnalytics from './BodyAnalytics';
 import { DumbbellIcon, FlameIcon, ScaleIcon, UtensilsIcon } from './icons';
 import MonthPicker from './MonthPicker';
+import WorkoutsPeek from './workouts/WorkoutsPeek';
 import SummaryCard from './SummaryCard';
 import ExportPdfButton from './ExportPdfButton';
 import { healthReport } from '../utils/dashboardReports';
@@ -81,6 +82,7 @@ export default function HealthSection() {
             </div>
 
             <div className="health-grid">
+                <WorkoutsPeek month={month} />
                 <BodyAnalytics bodyWeightLogs={data.bodyWeightLogs} burnSeries={stats.burnSeries} />
             </div>
         </section>

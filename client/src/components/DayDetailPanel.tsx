@@ -4,15 +4,13 @@ import type {
     DailyActivityLogEntry,
     MealEntry,
     NutritionDailyPoint,
-    WorkoutEntry,
 } from '../api';
 import { upsertBodyWeightLog, upsertDailyActivityLog } from '../api';
 import MealHistoryTable from './MealHistoryTable';
-import WorkoutHistoryTable from './WorkoutHistoryTable';
+import WorkoutsPeek from './workouts/WorkoutsPeek';
 
 interface Props {
     selectedDate: string;
-    workouts: WorkoutEntry[];
     meals: MealEntry[];
     nutritionSeries: NutritionDailyPoint[];
     bodyWeightLog: BodyWeightLogEntry | null;
@@ -32,7 +30,6 @@ function formatDateLabel(date: string): string {
 
 export default function DayDetailPanel({
     selectedDate,
-    workouts,
     meals,
     nutritionSeries,
     bodyWeightLog,
@@ -50,10 +47,6 @@ export default function DayDetailPanel({
         setLogError(null);
     }, [bodyWeightLog, dailyActivityLog, selectedDate]);
 
-    const dayWorkouts = useMemo(
-        () => workouts.filter((w) => w.date === selectedDate),
-        [workouts, selectedDate]
-    );
     const dayMeals = useMemo(
         () => meals.filter((m) => m.date === selectedDate),
         [meals, selectedDate]
@@ -150,13 +143,7 @@ export default function DayDetailPanel({
 
             <div className="day-detail-columns">
                 <div className="day-detail-section">
-                    <WorkoutHistoryTable
-                        entries={dayWorkouts}
-                        allEntries={workouts}
-                        onChanged={onChanged}
-                        compact
-                        defaultDate={selectedDate}
-                    />
+                    <WorkoutsPeek key={selectedDate} month={selectedDate.slice(0, 7)} date={selectedDate} />
                 </div>
                 <div className="day-detail-section">
                     <MealHistoryTable
