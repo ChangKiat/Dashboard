@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 interface Props {
     title: string;
@@ -21,13 +21,21 @@ export default function RecordModal({
     className,
     children,
 }: Props) {
+    const modalRef = useRef<HTMLDivElement>(null);
+
+    // Forms without a first field to start in: Tab must not go on in the page behind.
+    useLayoutEffect(() => {
+        const modal = modalRef.current;
+        if (open && modal && !modal.contains(document.activeElement)) modal.focus({ preventScroll: true });
+    }, [open]);
+
     if (!open) return null;
 
     const modalClass = ['record-modal', className].filter(Boolean).join(' ');
 
     return (
         <div className="record-modal-backdrop" onClick={(e) => e.stopPropagation()}>
-            <div className={modalClass}>
+            <div ref={modalRef} className={modalClass} tabIndex={-1}>
                 <h4>{title}</h4>
                 <div className="record-modal-body">{children}</div>
                 {error && <p className="error">{error}</p>}

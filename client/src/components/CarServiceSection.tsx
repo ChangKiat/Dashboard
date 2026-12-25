@@ -8,11 +8,14 @@ import { CalendarIcon, CarIcon, ChevronRightIcon, ClockIcon, ReceiptIcon, Repeat
 import ConfirmDialog from './ConfirmDialog';
 import ExportPdfButton from './ExportPdfButton';
 import RecordModal from './RecordModal';
+import PartsLog from './records/PartsLog';
 import SummaryCard from './SummaryCard';
+import { buildParts } from '../utils/carParts';
 import { carServiceReport } from '../utils/dashboardReports';
 import { isTyreWork, nextTyreRotation, rotationTargets, TYRE_ITEMS, TYRE_ROTATION_KM, TYRE_ROTATION_MONTHS } from '../utils/tyreRotation';
 import type { TyreRotation } from '../utils/tyreRotation';
 import './CarServiceSection.css';
+import '../records.css';
 
 const categories: CarServiceCategory[] = ['Material', 'Lubricants', 'Labour', 'Other'];
 const filters = ['All', ...carVisitTypes] as const;
@@ -222,7 +225,11 @@ export default function CarServiceSection() {
     const [error, setError] = useState('');
     const [query, setQuery] = useState('');
     const [typeFilter, setTypeFilter] = useState<CarVisitType | 'All'>('All');
+    const [view, setView] = useState<'visits' | 'parts'>('visits');
     const [expanded, setExpanded] = useState<number | null>(null);
+    const [openPart, setOpenPart] = useState<string | null>(null);
+    /** The visit to bring into view. */
+    const [goTo, setGoTo] = useState<number | null>(null);
     const [editor, setEditor] = useState<number | 'new' | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const request = useRef(0);
@@ -241,6 +248,23 @@ export default function CarServiceSection() {
     useEffect(() => { void reload(); return () => { request.current++; }; }, [reload]);
     useRefreshSignal(reload);
 
+    useEffect(() => {
+        if (goTo === null) return;
+        const row = document.getElementById(`visit-${goTo}`);
+        row?.scrollIntoView({ block: 'center' });
+        row?.focus({ preventScroll: true });
+        setGoTo(null);
+    }, [goTo]);
+
+    /** From a part to the whole visit. */
+    function showVisit(visit: CarServiceVisit) {
+        setView('visits');
+        setQuery('');
+        if (visit.visitType !== typeFilter) setTypeFilter('All');
+        setExpanded(visit.id);
+        setGoTo(visit.id);
+    }
+
     function saved(id: number | null) {
         setEditor(null);
         setQuery('');
@@ -256,6 +280,10 @@ export default function CarServiceSection() {
         [visit.visitType, visit.date, dateLabel(visit.date), visit.odometerKm?.toString(), visit.odometerKm == null ? null : km(visit.odometerKm), visit.notes,
             ...visit.items.flatMap((item) => [item.description, item.category])]
             .some((value) => value?.toLowerCase().includes(term)));
+    const parts = view === 'parts'
+        // All its times count, also those on another type of visit.
+        ? buildParts(allVisits).filter((part) => (typeFilter === 'All' || part.times.some((time) => time.visit.visitType === typeFilter)) && [part.name, part.category].some((value) => value.toLowerCase().includes(term)))
+        : [];
     const sum = (list: CarServiceVisit[]) => list.reduce((total, visit) => total + visit.total, 0);
     const spend = sum(typeVisits);
     const latest = typeVisits.reduce<CarServiceVisit | null>((last, visit) => !last || visit.date >= last.date ? visit : last, null);
@@ -305,16 +333,25 @@ export default function CarServiceSection() {
                 <div className="variable-txns-header">
                     <div>
                         <h3 id="service-history-title">Service history</h3>
-                        <p className="budgets-card-sub">{visits.length} {visits.length === 1 ? 'visit' : 'visits'} · {money(sum(visits))} · Select a visit to see its details</p>
+                        <p className="budgets-card-sub">{view === 'parts'
+                            ? `${parts.length} ${parts.length === 1 ? 'part or job' : 'parts and jobs'} · Press one to see every time it was done`
+                            : `${visits.length} ${visits.length === 1 ? 'visit' : 'visits'} · ${money(sum(visits))} · Press a visit to see its details`}</p>
                     </div>
                     {allVisits.length > 0 && <div className="variable-txns-tools">
-                        <input type="search" aria-label="Search visits" placeholder="Search visits" value={query} onChange={(e) => setQuery(e.target.value)} />
+                        <div className="pill-group" role="group" aria-label="Show service history">
+                            {(['visits', 'parts'] as const).map((option) => <button key={option} type="button" aria-pressed={view === option}
+                                className={view === option ? 'pill-group-btn active' : 'pill-group-btn'}
+                                onClick={() => setView(option)}>{option === 'visits' ? 'By visit' : 'By part'}</button>)}
+                        </div>
+                        <input type="search" aria-label={view === 'parts' ? 'Search parts' : 'Search visits'} placeholder={view === 'parts' ? 'Search parts' : 'Search visits'} value={query} onChange={(e) => setQuery(e.target.value)} />
                     </div>}
                 </div>
-                {Array.from(groups, ([date, group]) => <div key={date} className="trip-day">
+                {view === 'parts' && <PartsLog parts={parts} today={today()} latestOdometerKm={data.summary.latestOdometerKm}
+                    open={openPart} onToggle={(key) => setOpenPart(openPart === key ? null : key)} onOpenVisit={showVisit} />}
+                {view === 'visits' && Array.from(groups, ([date, group]) => <div key={date} className="trip-day">
                     <p className="trip-day-heading">{dayHeading.format(new Date(date + 'T00:00:00Z'))}</p>
                     <ul className="variable-txn-list">{group.map((visit) => <li key={visit.id}>
-                        <button type="button" className="variable-txn variable-txn--clickable service-row" aria-expanded={expanded === visit.id}
+                        <button type="button" id={`visit-${visit.id}`} className="variable-txn variable-txn--clickable service-row" aria-expanded={expanded === visit.id}
                             onClick={() => setExpanded(expanded === visit.id ? null : visit.id)}>
                             <ServiceIcon type={visit.visitType} />
                             <span className="service-row-main">
@@ -329,6 +366,7 @@ export default function CarServiceSection() {
                             <span className="service-chevron" aria-hidden="true"><ChevronRightIcon size={16} /></span>
                         </button>
                         {expanded === visit.id && <div className="service-detail">
+                            {visit.kmSincePrev != null && visit.kmSincePrev > 0 && <p className="muted">{km(visit.kmSincePrev)} since the reading before</p>}
                             {visit.items.length > 0
                                 ? <ul aria-label={'Items for the visit on ' + dateLabel(visit.date)}>
                                     {visit.items.map((item) => <li key={item.id}>
@@ -342,11 +380,11 @@ export default function CarServiceSection() {
                         </div>}
                     </li>)}</ul>
                 </div>)}
-                {!visits.length && <div className="service-empty">
+                {(view === 'parts' ? parts : visits).length === 0 && <div className="service-empty">
                     <span className="category-icon category-icon--blue" aria-hidden="true"><ReceiptIcon size={18} /></span>
-                    <p className="muted">{allVisits.length ? 'No visits match this filter.' : 'Add your first service visit to start the log.'}</p>
+                    <p className="muted">{allVisits.length ? 'Nothing matches this filter.' : 'Add your first service visit to start the log.'}</p>
                     {allVisits.length
-                        ? <button type="button" className="btn-secondary" onClick={() => { setQuery(''); setTypeFilter('All'); }}>Show all visits</button>
+                        ? <button type="button" className="btn-secondary" onClick={() => { setQuery(''); setTypeFilter('All'); }}>Show all</button>
                         : addButton}
                 </div>}
             </section>

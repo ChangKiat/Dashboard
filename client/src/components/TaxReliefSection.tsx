@@ -10,19 +10,24 @@ import {
     fetchTaxReliefOverview,
     fetchTaxReliefDocuments,
     taxReliefDocumentUrl,
-    taxReliefReceiptUrl,
     updateTaxReliefClaim,
     uploadTaxReliefReceipt,
     uploadTaxReliefDocument,
 } from '../api';
 import { useFormatMYR } from '../hooks/useAmountVisibility';
 import { useRefreshSignal } from '../hooks/useRefreshSignal';
+import { countClaims } from '../utils/taxLog';
+import { plural } from './bills/billsFormat';
 import ConfirmDialog from './ConfirmDialog';
 import { ReceiptIcon, ShieldIcon, WalletIcon } from './icons';
 import RecordModal from './RecordModal';
-import RowActions from './RowActions';
+import ClaimDetails from './records/ClaimDetails';
+import ClaimRow from './records/ClaimRow';
+import { longDate } from './records/recordsFormat';
+import ReliefLog from './records/ReliefLog';
 import SummaryCard from './SummaryCard';
 import './TaxReliefSection.css';
+import '../records.css';
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'];
@@ -38,12 +43,6 @@ type ClaimForm = {
 function formatDate(iso: string) {
     const [y, m, d] = iso.split('-');
     return `${d}/${m}/${y}`;
-}
-
-function formatBytes(bytes: number) {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function todayIsoKl(): string {
@@ -205,8 +204,10 @@ export default function TaxReliefSection() {
     const [formFiles, setFormFiles] = useState<File[]>([]);
     const [saving, setSaving] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
-    const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
-    const [showAllCategories, setShowAllCategories] = useState(false);
+    const [view, setView] = useState<'category' | 'date'>('category');
+    const [openCategories, setOpenCategories] = useState<string[]>([]);
+    const [viewingId, setViewingId] = useState<number | null>(null);
+    const [claimToDelete, setClaimToDelete] = useState<TaxReliefClaim | null>(null);
     const [missingOnly, setMissingOnly] = useState(false);
     const [query, setQuery] = useState('');
     const [receiptToDelete, setReceiptToDelete] = useState<TaxReliefReceipt | null>(null);
@@ -264,18 +265,14 @@ export default function TaxReliefSection() {
         const term = query.trim().toLowerCase();
         return (data?.claims ?? []).filter(
             (c) =>
-                (!categoryFilter || c.category === categoryFilter) &&
                 (!missingOnly || isMissingReceipt(c)) &&
-                [c.description, c.notes, categoryById.get(c.category)?.label, formatDate(c.date)].some((value) =>
+                [c.description, c.notes, categoryById.get(c.category)?.label, formatDate(c.date), longDate(c.date)].some((value) =>
                     value?.toLowerCase().includes(term)
                 )
         );
-    }, [data?.claims, categoryFilter, missingOnly, query, categoryById, isMissingReceipt]);
+    }, [data?.claims, missingOnly, query, categoryById, isMissingReceipt]);
 
-    const visibleCategories = useMemo(
-        () => (data?.byCategory ?? []).filter((c) => showAllCategories || c.claimCount > 0),
-        [data?.byCategory, showAllCategories]
-    );
+    const counts = useMemo(() => countClaims(data?.claims ?? [], data?.categories ?? []), [data?.claims, data?.categories]);
 
     const yearOptions = useMemo(() => {
         const current = parseInt(todayIsoKl().slice(0, 4), 10);
@@ -291,7 +288,6 @@ export default function TaxReliefSection() {
     };
 
     const clearFilters = () => {
-        setCategoryFilter(null);
         setMissingOnly(false);
         setQuery('');
     };
@@ -299,6 +295,8 @@ export default function TaxReliefSection() {
     const selectYear = (next: number) => {
         if (next === year) return;
         closeForm();
+        setViewingId(null);
+        setOpenCategories([]);
         setActionError(null);
         clearFilters();
         setLoading(true);
@@ -306,9 +304,9 @@ export default function TaxReliefSection() {
         setYear(next);
     };
 
-    const openCreate = () => {
+    const openCreate = (category?: string) => {
         setEditingId(null);
-        setForm({ ...emptyForm(year), ...(categoryFilter ? { category: categoryFilter } : {}) });
+        setForm({ ...emptyForm(year), ...(category ? { category } : {}) });
         setFormFiles([]);
         setActionError(null);
         setShowForm(true);
@@ -364,6 +362,7 @@ export default function TaxReliefSection() {
             }
             closeForm();
             clearFilters();
+            setOpenCategories((open) => [...new Set([...open, form.category])]);
             const claimYear = parseInt(form.date.slice(0, 4), 10);
             if (claimYear !== year) {
                 selectedYear.current = claimYear;
@@ -379,11 +378,15 @@ export default function TaxReliefSection() {
         }
     };
 
-    const handleDeleteClaim = async (claim: TaxReliefClaim) => {
+    const handleDeleteClaim = async () => {
+        const claim = claimToDelete;
+        setClaimToDelete(null);
+        if (!claim) return;
         setSaving(true);
         setActionError(null);
         try {
             await deleteTaxReliefClaim(claim.id);
+            setViewingId(null);
             await loadData();
         } catch (err) {
             setActionError(err instanceof Error ? err.message : 'Failed to delete claim');
@@ -456,7 +459,7 @@ export default function TaxReliefSection() {
                 </div>
             </div>
             <div className="page-toolbar-group">
-                <button type="button" className="btn-primary" onClick={openCreate} disabled={saving || loading || !data}>
+                <button type="button" className="btn-primary" onClick={() => openCreate()} disabled={saving || loading || !data}>
                     + Add claim
                 </button>
             </div>
@@ -489,7 +492,20 @@ export default function TaxReliefSection() {
 
     const { summary } = data;
     const missing = summary.missingReceiptCount;
-    const filtered = Boolean(categoryFilter || missingOnly || query.trim());
+    const filtered = Boolean(missingOnly || query.trim());
+    const viewing = data.claims.find((claim) => claim.id === viewingId);
+
+    const openClaim = (claim: TaxReliefClaim) => {
+        setActionError(null);
+        setViewingId(claim.id);
+    };
+
+    const closeClaim = () => {
+        setViewingId(null);
+        setActionError(null);
+        // After an edit the page has lost its place.
+        requestAnimationFrame(() => document.getElementById(`claim-${viewingId}`)?.focus({ preventScroll: true }));
+    };
 
     // How much of the picked category's limit is still free, not counting the claim being edited.
     let limitNote: string | null = null;
@@ -536,181 +552,98 @@ export default function TaxReliefSection() {
                     />
                 </div>
 
-                {actionError && !showForm && <p className="error" role="alert">{actionError}</p>}
+                {actionError && !showForm && !viewing && <p className="error" role="alert">{actionError}</p>}
 
                 <section className="card" aria-labelledby="tax-claims-title">
-                    <div className="variable-txns-header">
-                        <div>
-                            <h3 id="tax-claims-title">
-                                {categoryFilter ? `Claims · ${categoryById.get(categoryFilter)?.label}` : 'Claims'}
-                            </h3>
-                            <p className="budgets-card-sub">
-                                {visibleClaims.length} {visibleClaims.length === 1 ? 'claim' : 'claims'} ·{' '}
-                                {formatMYR(visibleClaims.reduce((total, c) => total + c.amount, 0))}
-                            </p>
-                        </div>
-                        {data.claims.length > 0 && (
-                            <div className="variable-txns-tools">
-                                {(missing > 0 || missingOnly) && (
-                                    <button
-                                        type="button"
-                                        className={missingOnly ? 'btn-primary' : 'btn-secondary'}
-                                        aria-pressed={missingOnly}
-                                        onClick={() => setMissingOnly((v) => !v)}
-                                    >
-                                        Missing receipts ({missing})
-                                    </button>
-                                )}
-                                {filtered && (
-                                    <button type="button" className="btn-link" onClick={clearFilters}>
-                                        Clear filters
-                                    </button>
-                                )}
-                                <input
-                                    type="search"
-                                    aria-label="Search claims"
-                                    placeholder="Search claims"
-                                    value={query}
-                                    onChange={(e) => setQuery(e.target.value)}
-                                />
+                    <h3 id="tax-claims-title">Your claims</h3>
+                    <p className="budgets-card-sub">Press a line to see what is behind it.</p>
+                    {data.claims.length > 0 && (
+                        <div className="rec-tools">
+                            <div className="pill-group" role="group" aria-label="Show claims">
+                                {(['category', 'date'] as const).map((option) => {
+                                    const active = view === option && !filtered;
+                                    return (
+                                        <button
+                                            key={option}
+                                            type="button"
+                                            className={active ? 'pill-group-btn active' : 'pill-group-btn'}
+                                            aria-pressed={active}
+                                            onClick={() => {
+                                                clearFilters();
+                                                setView(option);
+                                            }}
+                                        >
+                                            {option === 'category' ? 'By category' : 'By date'}
+                                        </button>
+                                    );
+                                })}
                             </div>
-                        )}
-                    </div>
+                            {(missing > 0 || missingOnly) && (
+                                <button
+                                    type="button"
+                                    className={missingOnly ? 'btn-primary' : 'btn-secondary'}
+                                    aria-pressed={missingOnly}
+                                    onClick={() => setMissingOnly((v) => !v)}
+                                >
+                                    Missing receipts ({missing})
+                                </button>
+                            )}
+                            <input
+                                type="search"
+                                aria-label="Search claims"
+                                placeholder="Search claims"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                            />
+                        </div>
+                    )}
 
-                    {visibleClaims.length === 0 ? (
+                    {view === 'category' && !filtered ? (
+                        <ReliefLog
+                            key={year}
+                            data={data}
+                            counts={counts}
+                            isMissingReceipt={isMissingReceipt}
+                            open={openCategories}
+                            onToggle={(category) =>
+                                setOpenCategories((open) =>
+                                    open.includes(category) ? open.filter((other) => other !== category) : [...open, category]
+                                )
+                            }
+                            onOpenClaim={openClaim}
+                            onAdd={openCreate}
+                        />
+                    ) : visibleClaims.length === 0 ? (
                         <div className="tax-empty">
                             <p className="muted">
                                 {data.claims.length === 0
                                     ? `No claims for ${year} yet. Add a purchase and attach its receipt.`
-                                    : 'No claims match this filter.'}
+                                    : 'No claims match.'}
                             </p>
-                            <button type="button" className="btn-secondary" onClick={openCreate} disabled={saving}>
-                                + Add claim
-                            </button>
+                            {filtered && (
+                                <button type="button" className="btn-secondary" onClick={clearFilters}>
+                                    Show all claims
+                                </button>
+                            )}
                         </div>
                     ) : (
-                        <ul className="variable-txn-list">
-                            {visibleClaims.map((claim) => (
-                                <li key={claim.id} className="tax-claim">
-                                    <span
-                                        aria-hidden="true"
-                                        className={`category-icon category-icon--sm category-icon--${isMissingReceipt(claim) ? 'amber' : 'teal'}`}
-                                    >
-                                        <ReceiptIcon size={16} />
-                                    </span>
-                                    <div className="tax-claim-main">
-                                        <span className="tax-claim-title">{claim.description}</span>
-                                        <span className="tax-claim-meta">
-                                            {formatDate(claim.date)} · {categoryById.get(claim.category)?.label ?? claim.category}
-                                            {claim.notes ? ` · ${claim.notes}` : ''}
-                                        </span>
-                                        <div className="tax-relief-receipts">
-                                            {claim.receipts.map((r) => (
-                                                <span key={r.id} className="tax-relief-receipt">
-                                                    <a
-                                                        href={taxReliefReceiptUrl(r.id)}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        title={`${r.fileName} · ${formatBytes(r.sizeBytes)}`}
-                                                    >
-                                                        {r.fileName}
-                                                    </a>
-                                                    <button
-                                                        type="button"
-                                                        className="tax-relief-receipt-remove"
-                                                        aria-label={`Remove ${r.fileName}`}
-                                                        onClick={() => setReceiptToDelete(r)}
-                                                        disabled={saving}
-                                                    >
-                                                        ×
-                                                    </button>
-                                                </span>
-                                            ))}
-                                            {claim.receipts.length === 0 &&
-                                                (isMissingReceipt(claim) ? (
-                                                    <span className="budget-badge budget-badge--warning">Receipt missing</span>
-                                                ) : (
-                                                    <span className="tax-claim-meta">No receipt needed</span>
-                                                ))}
-                                            <button
-                                                type="button"
-                                                className="btn-add"
-                                                aria-label={`Attach a receipt to ${claim.description}`}
-                                                onClick={() => startAttach(claim.id)}
-                                                disabled={saving}
-                                            >
-                                                + Attach
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <span className="variable-txn-amount tax-claim-amount">{formatMYR(claim.amount)}</span>
-                                    <RowActions
-                                        onEdit={() => openEdit(claim)}
-                                        onDelete={() => void handleDeleteClaim(claim)}
-                                        deleteLabel={claim.description}
-                                        confirmTitle="Delete claim?"
-                                        confirmMessage={`"${claim.description}" and its ${claim.receipts.length} receipt(s) will be permanently removed.`}
+                        <>
+                            <p className="rec-soft" role="status">
+                                {plural(visibleClaims.length, 'claim')} · {formatMYR(visibleClaims.reduce((total, c) => total + c.amount, 0))}
+                            </p>
+                            <ul className="rec-list">
+                                {visibleClaims.map((claim) => (
+                                    <ClaimRow
+                                        key={claim.id}
+                                        claim={claim}
+                                        count={counts.get(claim.id)!}
+                                        missingReceipt={isMissingReceipt(claim)}
+                                        category={categoryById.get(claim.category)?.label ?? claim.category}
+                                        onOpen={() => openClaim(claim)}
                                     />
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </section>
-
-                <section className="card" aria-labelledby="tax-categories-title">
-                    <div className="tax-card-header">
-                        <div>
-                            <h3 id="tax-categories-title">Relief by category</h3>
-                            <p className="budgets-card-sub">Select a category to see only its claims.</p>
-                        </div>
-                        <button type="button" className="btn-link" onClick={() => setShowAllCategories((v) => !v)}>
-                            {showAllCategories ? 'Hide unused' : 'Show all categories'}
-                        </button>
-                    </div>
-                    {visibleCategories.length === 0 ? (
-                        <p className="muted">No claims for {year} yet.</p>
-                    ) : (
-                        <div className="tax-relief-categories">
-                            {visibleCategories.map((c) => {
-                                const pct = c.limit ? Math.min(100, (c.claimed / c.limit) * 100) : 0;
-                                const full = c.limit != null && c.claimed >= c.limit;
-                                const active = categoryFilter === c.category;
-                                return (
-                                    <button
-                                        key={c.category}
-                                        type="button"
-                                        className={`tax-relief-category${active ? ' active' : ''}${
-                                            c.claimCount === 0 ? ' unused' : ''
-                                        }`}
-                                        onClick={() => setCategoryFilter(active ? null : c.category)}
-                                        aria-pressed={active}
-                                    >
-                                        <span className="tax-relief-category-label">{c.label}</span>
-                                        <span className="tax-relief-category-amount">
-                                            {formatMYR(c.claimed)}
-                                            {c.limit != null && <span className="muted"> / {formatMYR(c.limit)}</span>}
-                                        </span>
-                                        {c.limit != null && (
-                                            <span className="tax-relief-bar">
-                                                <span
-                                                    className={`tax-relief-bar-fill${full ? ' full' : ''}`}
-                                                    style={{ width: `${pct}%` }}
-                                                />
-                                            </span>
-                                        )}
-                                        <span className="tax-relief-category-meta muted">
-                                            {full
-                                                ? c.claimed > c.limit!
-                                                    ? `Limit reached · ${formatMYR(c.claimed - c.limit!)} over`
-                                                    : 'Limit reached'
-                                                : c.limit != null
-                                                  ? `${formatMYR(c.limit - c.claimed)} left`
-                                                  : categoryById.get(c.category)?.hint}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                ))}
+                            </ul>
+                        </>
                     )}
                 </section>
 
@@ -722,12 +655,30 @@ export default function TaxReliefSection() {
                 </p>
             </div>
 
+            {viewing && !showForm && (
+                <ClaimDetails
+                    claim={viewing}
+                    category={categoryById.get(viewing.category)}
+                    count={counts.get(viewing.id)!}
+                    busy={saving}
+                    error={actionError}
+                    onClose={closeClaim}
+                    onEdit={() => openEdit(viewing)}
+                    onDelete={() => setClaimToDelete(viewing)}
+                    onAddReceipt={() => startAttach(viewing.id)}
+                    onRemoveReceipt={setReceiptToDelete}
+                />
+            )}
+
             <RecordModal
                 title={editingId != null ? 'Edit claim' : 'Add claim'}
                 open={showForm}
                 saving={saving}
                 error={actionError}
-                onClose={closeForm}
+                onClose={() => {
+                    closeForm();
+                    setActionError(null);
+                }}
                 onSave={() => void handleSubmit()}
             >
                 <form
@@ -838,6 +789,17 @@ export default function TaxReliefSection() {
                 }}
             />
 
+            <ConfirmDialog
+                open={claimToDelete != null}
+                title="Delete claim?"
+                message={
+                    claimToDelete
+                        ? `"${claimToDelete.description}"${claimToDelete.receipts.length > 0 ? ` and its ${plural(claimToDelete.receipts.length, 'receipt')}` : ''} will be permanently removed.`
+                        : ''
+                }
+                onConfirm={() => void handleDeleteClaim()}
+                onCancel={() => setClaimToDelete(null)}
+            />
             <ConfirmDialog
                 open={receiptToDelete != null}
                 title="Remove receipt?"

@@ -1,4 +1,5 @@
 .service-log { min-width: 0; }
+.service-log .variable-txns-tools { align-items: center; }
 
 /* History rows */
 .variable-txn.service-row { grid-template-columns: auto minmax(0, 1fr) auto auto; padding-block: 10px; }

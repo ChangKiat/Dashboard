@@ -6,7 +6,6 @@ import {
     useMemo,
     useRef,
     useState,
-    type KeyboardEvent,
     type ReactNode,
 } from 'react';
 
@@ -17,6 +16,7 @@ import ExpenseRecordModal from '../components/ExpenseRecordModal';
 import IncomeRecordModal from '../components/IncomeRecordModal';
 import WorkoutForm, { type SavedWorkout } from '../components/workouts/WorkoutForm';
 import { todayInKL } from '../utils/dateRange';
+import { keepFocusInside } from '../utils/keepFocusInside';
 import { currentMonthInKL, shiftMonth } from './useMonth';
 import { usePaymentAccounts } from './usePaymentAccounts';
 import { useRefreshControl } from './useRefreshSignal';
@@ -141,27 +141,6 @@ function AddDialog({ label, children }: { label: string; children: ReactNode }) 
     useEffect(() => {
         dialogRef.current?.focus({ preventScroll: true });
     }, []);
-
-    // Tab stays inside the form while it covers the page.
-    const keepFocusInside = (e: KeyboardEvent<HTMLDivElement>) => {
-        if (e.key !== 'Tab') return;
-        // A question over the form keeps it to itself.
-        const area = e.currentTarget.querySelector('[role="alertdialog"]') ?? e.currentTarget;
-        const fields = area.querySelectorAll<HTMLElement>(
-            'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)'
-        );
-        if (fields.length === 0) return;
-        const first = fields[0];
-        const last = fields[fields.length - 1];
-        const current = document.activeElement;
-        if (e.shiftKey && (current === first || current === e.currentTarget)) {
-            e.preventDefault();
-            last.focus();
-        } else if (!e.shiftKey && current === last) {
-            e.preventDefault();
-            first.focus();
-        }
-    };
 
     return (
         <div

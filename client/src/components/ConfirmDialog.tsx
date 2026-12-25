@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { keepFocusInside } from '../utils/keepFocusInside';
+
 interface Props {
     open: boolean;
     title: string;
@@ -45,8 +47,10 @@ export default function ConfirmDialog({
             <div
                 className="record-modal confirm-dialog"
                 role="alertdialog"
+                aria-modal="true"
                 aria-labelledby="confirm-dialog-title"
                 aria-describedby="confirm-dialog-message"
+                onKeyDown={keepFocusInside}
             >
                 <h4 id="confirm-dialog-title">{title}</h4>
                 <p id="confirm-dialog-message" className="confirm-dialog-message">

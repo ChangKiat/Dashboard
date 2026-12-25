@@ -9,8 +9,10 @@ import type { PictureState } from './AssetPhotoPicker';
 import ConfirmDialog from './ConfirmDialog';
 import { BoxIcon, TrendUpIcon, WalletIcon } from './icons';
 import RecordModal from './RecordModal';
+import AssetDetails from './records/AssetDetails';
 import SummaryCard from './SummaryCard';
 import './AssetsSection.css';
+import '../records.css';
 
 const CATEGORIES = ['Computer', 'Accessory', 'Phone & tablet', 'Car', 'Appliance', 'Furniture', 'Other'];
 const STATUS_LABELS: Record<AssetStatus, string> = { active: 'Active', sold: 'Sold', broken: 'Broken' };
@@ -20,10 +22,14 @@ const dateLabel = (iso: string) => dateFormatter.format(new Date(iso + 'T00:00:0
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
 const count = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
-function ownedFor(iso: string) {
+function monthsOwned(iso: string) {
     const [year, month, day] = iso.split('-').map(Number);
     const [nowYear, nowMonth, nowDay] = today().split('-').map(Number);
-    const months = (nowYear - year) * 12 + (nowMonth - month) - (nowDay < day ? 1 : 0);
+    return (nowYear - year) * 12 + (nowMonth - month) - (nowDay < day ? 1 : 0);
+}
+
+function ownedFor(iso: string) {
+    const months = monthsOwned(iso);
     if (months < 0) return 'Not yet bought';
     if (months < 1) return 'Under a month';
     const years = Math.floor(months / 12);
@@ -147,6 +153,7 @@ export default function AssetsSection() {
     const [error, setError] = useState('');
     const [filter, setFilter] = useState('All');
     const [showHistory, setShowHistory] = useState(false);
+    const [viewingId, setViewingId] = useState<number | null>(null);
     const [editor, setEditor] = useState<number | 'new' | null>(null);
     const request = useRef(0);
     const reload = useCallback(async () => {
@@ -165,6 +172,7 @@ export default function AssetsSection() {
         setEditor(null);
         setFilter('All');
         if (status) setShowHistory(status !== 'active');
+        else setViewingId(null);
         void reload();
     }
 
@@ -178,6 +186,7 @@ export default function AssetsSection() {
     const worth = shown.reduce((sum, asset) => sum + (asset.currentValue ?? asset.purchaseValue), 0);
     const unvalued = shown.filter((asset) => asset.currentValue == null).length;
     const editing = typeof editor === 'number' ? all.find((asset) => asset.id === editor) : undefined;
+    const viewing = all.find((asset) => asset.id === viewingId);
     const addButton = <button type="button" className="btn-primary" disabled={!data} onClick={() => setEditor('new')}>+ Add asset</button>;
 
     return <section className="panel assets-page">
@@ -211,7 +220,7 @@ export default function AssetsSection() {
             </div>}
             {shown.length > 0
                 ? <ul className="asset-grid">{shown.map((asset) => <li key={asset.id}>
-                    <button type="button" className="asset-card" onClick={() => setEditor(asset.id)}>
+                    <button type="button" id={`asset-${asset.id}`} className="asset-card" onClick={() => setViewingId(asset.id)}>
                         <span className="asset-card-picture">
                             {asset.imageVersion
                                 ? <img src={assetImageUrl(asset)} alt="" loading="lazy" />
@@ -230,6 +239,14 @@ export default function AssetsSection() {
                     {!showHistory && addButton}
                 </div>}
         </div>}
+        {viewing && editor === null && <AssetDetails asset={viewing} status={STATUS_LABELS[viewing.status]}
+            ownedFor={viewing.status === 'active' ? ownedFor(viewing.purchaseDate) : null} monthsOwned={monthsOwned(viewing.purchaseDate)}
+            onEdit={() => setEditor(viewing.id)}
+            onClose={() => {
+                setViewingId(null);
+                // After an edit the page has lost its place.
+                requestAnimationFrame(() => document.getElementById(`asset-${viewing.id}`)?.focus({ preventScroll: true }));
+            }} />}
         {data && (editor === 'new' || editing) && <AssetModal key={editor} asset={editing}
             initialCategory={active === 'All' ? CATEGORIES[0] : active}
             onClose={() => setEditor(null)} onSaved={saved} />}
