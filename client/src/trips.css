@@ -1,0 +1,437 @@
+/* Records: Trips. The rows and dialogs come from records.css. */
+.trips {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.trips-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.trips-top > .btn-primary {
+  flex: none;
+}
+
+.trips-sum {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.trips-sum strong {
+  color: var(--text-heading);
+}
+
+.trips .btn-primary,
+.trips .btn-secondary {
+  min-height: 44px;
+}
+
+.trips-empty p {
+  margin: 0;
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.trips-loading {
+  min-height: 60vh;
+}
+
+/* The trips to choose from */
+.trip-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.trip-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trip-card:hover {
+  border-color: var(--border-hover);
+}
+
+.trip-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), var(--card-shadow);
+}
+
+.trip-card:focus-visible,
+.trip-category:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.trip-card-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 56px;
+  padding: 0 16px;
+  background: linear-gradient(135deg, var(--info-bg), var(--accent-soft));
+  color: var(--accent-text);
+}
+
+.trip-badge {
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-heading);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.trip-card-body {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px 16px;
+  overflow-wrap: anywhere;
+}
+
+.trip-card-name {
+  color: var(--text-heading);
+  font-size: 1.05rem;
+}
+
+.trip-card-total {
+  margin-top: 4px;
+  color: var(--text-heading);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The open trip */
+.trip-open {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.trip-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.trip-head-text {
+  overflow-wrap: anywhere;
+}
+
+.trip-head h2 {
+  margin: 0 0 4px;
+  color: var(--text-heading);
+  font-size: 1.4rem;
+}
+
+.trip-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 36px;
+  margin: 0;
+}
+
+.trip-figures dt {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.trip-figures dd {
+  margin: 2px 0 0;
+  color: var(--text-heading);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-figures .trip-total {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.trip-actions,
+.trip-actions-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trip-actions-more {
+  margin-left: auto;
+}
+
+.trip-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.trip-costs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.trip-open h3 {
+  margin: 0;
+  scroll-margin-top: 24px;
+}
+
+/* Day by day */
+.trip-days-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-height: 44px;
+}
+
+.trip-day-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-heading);
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-days-head + section .trip-day-title {
+  margin-top: 0;
+}
+
+.trip-day-title > span:last-child {
+  flex: none;
+}
+
+/* Two lines are enough here: the details show the whole text */
+.trip-entry-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* What it went on */
+.trip-categories {
+  display: grid;
+  gap: 4px;
+  margin: 8px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trip-category {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trip-category:hover {
+  background: var(--surface-hover);
+}
+
+.trip-category[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+
+.trip-category strong {
+  color: var(--text-heading);
+}
+
+.trip-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+
+.trip-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+/* Lines that add up */
+.trip-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.trip-line > span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-line--total {
+  color: var(--text-heading);
+  font-weight: 700;
+}
+
+/* Forms */
+.record-modal.trip-form {
+  max-width: 480px;
+}
+
+.record-modal.trip-form--wide {
+  max-width: 640px;
+}
+
+.trip-form form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.trip-form h4 {
+  color: var(--text-heading);
+  font-size: 1.1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.trip-form .form-field > span:not(.form-hint),
+.trip-form .form-field > label {
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.trip-form input:not([type='checkbox']),
+.trip-form select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.trip-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.trip-form form > p {
+  margin: 0;
+}
+
+.trip-delete {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.trip-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.trip-pick:hover {
+  background: var(--surface-hover);
+}
+
+.trip-pick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.trip-pick-list {
+  max-height: 40vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 900px) {
+  .trip-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trip-actions-more {
+    margin-left: 0;
+  }
+}
+
+/* Phones: swipe through the trips, so the open one stays in sight */
+@media (max-width: 600px) {
+  .trip-cards {
+    grid-template-columns: none;
+    grid-auto-columns: min(75%, 260px);
+    grid-auto-flow: column;
+    margin: 0 -4px;
+    padding: 4px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+
+  .trip-card {
+    scroll-snap-align: center;
+  }
+
+  /* More room for the name */
+  .trip-days .rec-row {
+    gap: 8px;
+    padding: 10px 0;
+  }
+
+  .trip-days .rec-row > svg {
+    display: none;
+  }
+
+  .trip-days .rec-row-end {
+    max-width: 45%;
+  }
+
+  .trip-figures {
+    gap: 12px 24px;
+  }
+
+  .trip-figures > div:first-child {
+    flex-basis: 100%;
+  }
+}

@@ -1,8 +1,9 @@
-// Self-check for the tax relief and car part logs, no database: npx tsx scripts/test-records.ts
+// Self-check for the tax relief, car part and trip logs, no database: npx tsx scripts/test-records.ts
 import assert from 'node:assert/strict';
-import type { CarServiceVisit, TaxReliefClaim } from '../client/src/api';
+import type { CarServiceVisit, TaxReliefClaim, Trip, TripExpense, TripLeg } from '../client/src/api';
 import { buildParts, spanText } from '../client/src/utils/carParts';
 import { countClaims } from '../client/src/utils/taxLog';
+import { firstDays, firstTrip, foreignText, groupByDay, rateText, sortTrips, tripBadge, tripDatesText, tripLength } from '../client/src/utils/tripLog';
 import { categoriesForYear } from '../agent/services/taxReliefService';
 
 const claim = (id: number, date: string, category: string, amount: number): TaxReliefClaim => ({
@@ -37,5 +38,31 @@ assert.deepEqual([parts[0].everyKm, parts[0].everyDays, parts[1].everyKm], [1000
 const [battery] = buildParts([visit(5, '2025-01-01', 50000, [['Battery', 300]]), visit(6, '2026-01-01', 45000, [['Battery', 300]])]);
 assert.deepEqual([battery.times[0].kmSince, battery.everyKm, battery.everyDays], [null, null, 365]);
 assert.deepEqual([1, 13, 21, 59, 61, 365, 731, 850].map(spanText), ['1 day', '13 days', '3 weeks', '8 weeks', '2 months', '12 months', '2 yr', '2 yr 4 mo']);
+
+const trip = (id: number, startDate: string | null, endDate: string | null): Trip => ({ id, name: `Trip ${id}`, startDate, endDate, tripCurrency: 'VND', notes: null });
+const island = trip(1, '2026-10-31', '2026-11-02');
+assert.deepEqual(
+    [island, trip(2, '2026-09-18', '2026-09-20'), trip(3, '2026-12-30', '2027-01-02'), trip(4, '2026-01-05', '2026-01-05'), trip(5, '2026-01-05', null), trip(6, null, null)].map(tripDatesText),
+    ['31 Oct – 2 Nov 2026', '18 – 20 Sep 2026', '30 Dec 2026 – 2 Jan 2027', '5 Jan 2026', 'From 5 Jan 2026', 'No dates yet']
+);
+assert.deepEqual([tripLength(island), tripLength(trip(1, '2026-10-31', null))], [3, null]);
+assert.deepEqual(
+    ['2026-10-26', '2026-10-30', '2026-10-31', '2026-11-02', '2026-11-03'].map((today) => tripBadge(island, today)),
+    ['In 5 days', 'Tomorrow', 'On now', 'On now', null]
+);
+assert.deepEqual([tripBadge(trip(1, '2026-10-01', null), '2026-10-31'), tripBadge(trip(1, '2026-10-01', null), '2026-11-01')], ['On now', null]);
+const sorted = sortTrips([trip(2, '2026-09-26', '2026-09-29'), trip(4, '2026-09-18', '2026-09-20'), trip(7, null, null), island]);
+assert.deepEqual(sorted.map((one) => one.id), [7, 1, 2, 4]);
+assert.deepEqual([firstTrip(sorted, '2026-12-25')?.id, firstTrip(sorted, '2026-09-27')?.id, firstTrip([sorted[0]], '2026-09-27')?.id, firstTrip([], '2026-09-27')], [1, 2, 7, undefined]);
+
+const spent = (id: number, date: string, amount: number, tripLeg: TripLeg | null = null, reimbursed = 0): TripExpense => ({
+    id, date, amount, reimbursed, netAmount: amount - reimbursed, category: 'Food', description: `Entry ${id}`, paymentMethod: null, tripLeg, fxAmount: null, fxCurrency: null, fxRate: null,
+});
+const days = groupByDay([spent(1, '2026-10-23', 500, null, 200), spent(2, '2026-10-31', 20), spent(3, '2026-10-31', 400, 'exchange'), spent(4, '2026-11-02', 30, 'fund'), spent(5, '2026-11-03', 5)], island);
+assert.deepEqual(days.map((day) => [day.date, day.label, day.total, day.rows.map((row) => row.id)]), [
+    ['2026-11-03', '1 day after', 5, [5]], ['2026-11-02', 'Day 3', 30, [4]], ['2026-10-31', 'Day 1', 20, [3, 2]], ['2026-10-23', '8 days before', 300, [1]],
+]);
+assert.deepEqual([1, 3, 4, 9].map((count) => firstDays(days, count).length), [1, 3, 3, 4]);
+assert.deepEqual([foreignText(2500000, 'VND'), foreignText(12.5, 'USD'), rateText(400, 2500000, 'VND'), rateText(420, 100, 'USD')], ['VND 2,500,000', 'USD 12.50', 'RM 1 = VND 6,250', 'USD 1 = RM 4.2']);
 
 console.log('Records checks passed');

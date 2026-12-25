@@ -2,14 +2,13 @@ import type { ReactNode } from 'react';
 import type { Asset, CarServiceOverview, TaxReliefOverview, TripWithTotals } from '../../api';
 import { useFormatMYR } from '../../hooks/useAmountVisibility';
 import { TAB_LABELS, type TabId } from '../../hooks/useSectionTab';
+import { OPEN_TRIP_DAYS } from '../../utils/tripLog';
 import { BoxIcon, CarIcon, PlaneIcon, ReceiptIcon } from '../icons';
 import HomeCard from './HomeCard';
 import { daysBetween, plural, shortDate } from './homeDates';
 import type { CardData } from './useCardData';
 
 type Fact = { value: string; sub: string; warn?: boolean };
-
-const OPEN_TRIP_DAYS = 30;
 
 /** The trip under way, else the next one, else the last one. */
 function tripFact(trips: TripWithTotals[], today: string): Fact {
