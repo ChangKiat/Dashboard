@@ -9,6 +9,27 @@ p.rec-soft {
   margin: 0;
 }
 
+/* The line on top: totals, and the button to add one */
+.rec-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.rec-top > .btn-primary {
+  flex: none;
+}
+
+.rec-sum {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.rec-sum strong {
+  color: var(--text-heading);
+}
+
 .rec-list {
   margin: 0;
   padding: 0;

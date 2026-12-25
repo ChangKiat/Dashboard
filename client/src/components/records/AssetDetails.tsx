@@ -42,7 +42,7 @@ export default function AssetDetails({ asset, status, ownedFor, monthsOwned, onC
                             note: 'The price you paid, shared over the months so far. It drops the longer you keep it.',
                         },
                     { label: 'Category', value: asset.category },
-                    { label: 'Status', value: status },
+                    asset.status !== 'active' && { label: 'Status', value: status },
                     asset.notes !== null && { label: 'Notes', value: asset.notes },
                 ]}
             />

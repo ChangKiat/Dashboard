@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useReturnFocus } from '../../hooks/useReturnFocus';
 import RecordModal from '../RecordModal';
 
 interface Props {
@@ -17,16 +18,7 @@ export default function TripFormShell({ title, saveLabel, className, check, save
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    // Back to the button that opened the form, unless something else took over.
-    const [opener] = useState(() => document.activeElement);
-    useEffect(
-        () => () => {
-            requestAnimationFrame(() => {
-                if (opener instanceof HTMLElement && opener.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true });
-            });
-        },
-        [opener]
-    );
+    useReturnFocus();
 
     async function submit() {
         if (saving) return;

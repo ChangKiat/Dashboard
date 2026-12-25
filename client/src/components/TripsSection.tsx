@@ -244,8 +244,8 @@ export default function TripsSection() {
 
     return (
         <section className="panel trips">
-            <div className="trips-top">
-                <p className="trips-sum">
+            <div className="rec-top">
+                <p className="rec-sum">
                     {trips.length > 0 && (
                         <>
                             <strong>{plural(trips.length, 'trip')}</strong> · {money(total)} in all

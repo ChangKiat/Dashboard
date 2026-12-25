@@ -1,7 +1,8 @@
-// Self-check for the tax relief, car part and trip logs, no database: npx tsx scripts/test-records.ts
+// Self-check for the tax relief, car part, trip and things I own logs, no database: npx tsx scripts/test-records.ts
 import assert from 'node:assert/strict';
-import type { CarServiceVisit, TaxReliefClaim, Trip, TripExpense, TripLeg } from '../client/src/api';
+import type { Asset, CarServiceVisit, TaxReliefClaim, Trip, TripExpense, TripLeg } from '../client/src/api';
 import { buildParts, spanText } from '../client/src/utils/carParts';
+import { assetTotals, monthsOwned, ownedFor } from '../client/src/utils/assetLog';
 import { countClaims } from '../client/src/utils/taxLog';
 import { firstDays, firstTrip, foreignText, groupByDay, rateText, sortTrips, tripBadge, tripDatesText, tripLength } from '../client/src/utils/tripLog';
 import { categoriesForYear } from '../agent/services/taxReliefService';
@@ -64,5 +65,13 @@ assert.deepEqual(days.map((day) => [day.date, day.label, day.total, day.rows.map
 ]);
 assert.deepEqual([1, 3, 4, 9].map((count) => firstDays(days, count).length), [1, 3, 3, 4]);
 assert.deepEqual([foreignText(2500000, 'VND'), foreignText(12.5, 'USD'), rateText(400, 2500000, 'VND'), rateText(420, 100, 'USD')], ['VND 2,500,000', 'USD 12.50', 'RM 1 = VND 6,250', 'USD 1 = RM 4.2']);
+
+assert.deepEqual(
+    ['2026-12-26', '2026-12-25', '2026-11-26', '2026-11-25', '2025-12-25', '2025-10-24', '2022-11-28'].map((date) => ownedFor(date, '2026-12-25')),
+    ['Not yet bought', 'Under a month', 'Under a month', '1 mo', '1 yr', '1 yr 2 mo', '4 yr']
+);
+assert.equal(monthsOwned('2022-11-28', '2026-12-25'), 48);
+const thing = (purchaseValue: number, currentValue: number | null) => ({ purchaseValue, currentValue }) as Asset;
+assert.deepEqual([assetTotals([thing(100, null), thing(50, null)]), assetTotals([thing(100, null), thing(50, 0)]), assetTotals([])], [{ paid: 150, worth: null }, { paid: 150, worth: 100 }, { paid: 0, worth: null }]);
 
 console.log('Records checks passed');
