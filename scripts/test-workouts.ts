@@ -1,7 +1,7 @@
 // Self-check for lifts, records and workouts, no database: npx tsx scripts/test-workouts.ts
 import assert from 'node:assert/strict';
 import type { WorkoutExerciseRecord } from '../agent/services/gymService';
-import { resolveWorkoutBurn } from '../agent/services/burnCalculator';
+import { oldEstimate } from '../server/oldBurn';
 import { parseNumber, parseWeights, workDone } from '../client/src/utils/workoutText';
 import { buildFormChoices, buildLifts, buildWorkouts, burnFor, changedBurn, liftKey, monthRecords } from '../server/workoutSessions';
 
@@ -100,7 +100,10 @@ assert.equal(changedBurn(saved('253'), { ...run, durationMin: 40, caloriesBurned
 assert.equal(changedBurn(saved('253'), run, [75])!.caloriesBurned, estimate);
 assert.equal(changedBurn(saved(null), run, [75]), null);
 assert.equal(changedBurn(saved(String(estimate)), { ...run, durationMin: 40, caloriesBurned: estimate }, [74, 75])!.caloriesBurned, burnFor({ ...run, durationMin: 40 }, 74)!.caloriesBurned);
-const botCurl = { ...saved(String(resolveWorkoutBurn({ exercise: 'Leg curl', topWeightKg: 40 }, 75)!.caloriesBurned)), exercise: 'Leg curl', weightKg: '40.00', durationMin: null } as SavedRow;
+// The bot's old 45 minutes for each exercise.
+assert.equal(oldEstimate({ ...input, exercise: 'Bodyweight circuit', weights: [], durationMin: 20 }, 75), 125);
+assert.deepEqual([oldEstimate({ ...input, exercise: 'Leg Press', weights: [55] }, 86.2), oldEstimate({ ...input, exercise: 'Bicycle Crunches', weights: [] }, 86.2)], [356, 634]);
+const botCurl = { ...saved(String(oldEstimate({ ...input, exercise: 'Leg curl', weights: [40] }, 75))), exercise: 'Leg curl', weightKg: '40.00', durationMin: null } as SavedRow;
 assert.ok(changedBurn(botCurl, { ...input, weights: [45], caloriesBurned: Number(botCurl.caloriesBurned) }, [75])!.caloriesBurned < 80);
 
 // What people type, and read.

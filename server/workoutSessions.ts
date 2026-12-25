@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { requireDb } from '../agent/db/client';
 import { currentUserId, ownedBy } from '../agent/db/owner';
 import { bodyWeightLogs, workouts } from '../agent/db/schema';
+import { oldEstimate } from './oldBurn';
 import { resolveWorkoutBurn, type BurnEstimate } from '../agent/services/burnCalculator';
 import { getWorkoutHistory, type WorkoutExerciseRecord } from '../agent/services/gymService';
 import { getOrCreateUserSettings } from '../agent/services/nutritionService';
@@ -313,17 +314,13 @@ export interface WorkoutInput {
     exercises: ExerciseInput[];
 }
 
-/** Without sets and reps, a lift counts as this much work. The bot's 45 minutes for each exercise is far too long. */
-const USUAL_SETS = 3;
-const USUAL_REPS = 10;
-
 export function burnFor(input: ExerciseInput, bodyWeightKg: number | null): BurnEstimate | null {
     return resolveWorkoutBurn(
         {
             exercise: input.exercise,
             durationMin: input.durationMin,
-            sets: (input.weights.length > 1 ? input.weights.length : input.sets) || USUAL_SETS,
-            reps: input.reps || USUAL_REPS,
+            sets: input.weights.length > 1 ? input.weights.length : input.sets,
+            reps: input.reps,
             topWeightKg: input.weights.at(-1),
             caloriesBurned: input.caloriesBurned,
         },
@@ -375,9 +372,7 @@ export function changedBurn(before: typeof workouts.$inferSelect, input: Exercis
     const old = inputOf(before);
     const figures = (e: ExerciseInput) => JSON.stringify([e.exercise, e.weights, e.durationMin, e.reps, e.weights.length > 1 ? null : e.sets]);
     if (figures(old) === figures(input)) return null;
-    // The bot's own estimates are made without the usual sets and reps.
-    const estimates = weights.flatMap((kg) => [burnFor(old, kg), resolveWorkoutBurn({ ...old, topWeightKg: old.weights.at(-1) }, kg)]);
-    const wasEstimate = saved === null || estimates.some((burn) => burn?.caloriesBurned === saved);
+    const wasEstimate = saved === null || weights.some((kg) => kg && [burnFor(old, kg)?.caloriesBurned, oldEstimate(old, kg)].includes(saved));
     return wasEstimate ? burnFor({ ...input, caloriesBurned: null }, bodyWeightKg) : null;
 }
 
