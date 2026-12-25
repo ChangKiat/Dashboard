@@ -4,7 +4,7 @@
 
 For a first deployment, follow steps 1–4 to build the dashboard, keep it running after logout, and connect the domain. Steps 5–7 enable future deployments from GitHub Actions. For an existing installation that returns HTTP 502, go to [service recovery](#service-recovery).
 
-Run Linux commands in **PuTTY** as `root` on `203.0.113.10`, port `22`. The deployed checkout is `/root/personal-dashboard/release`. Steps 1–4 document the initial setup for Ubuntu 24.04.
+Run Linux commands in **PuTTY** as `root` on `203.0.113.10`, port `22`. The deployed checkout is `/opt/personal-dashboard/release`. Steps 1–4 document the initial setup for Ubuntu 24.04.
 
 ## 1. Prepare the checkout and environment
 
@@ -19,22 +19,23 @@ npm -v
 On a fresh server, clone the repository using credentials that can read it. If the checkout already exists, use it directly.
 
 ```bash
-mkdir -p /root/personal-dashboard
-cd /root/personal-dashboard
-git clone https://github.com/ChangKiat/Dashboard.git release
+useradd --system --create-home --home-dir /home/dashboard --shell /usr/sbin/nologin dashboard
+install -d -o dashboard -g dashboard /opt/personal-dashboard
+runuser -u dashboard -- git clone https://github.com/ChangKiat/Dashboard.git /opt/personal-dashboard/release
 ```
 
 Open the environment file. The copy command preserves any existing configuration.
 
 ```bash
-cd /root/personal-dashboard/release
+cd /opt/personal-dashboard/release
 umask 077
 cp -n .env.example .env
-chmod 600 .env
+chown root:dashboard .env
+chmod 640 .env
 nano .env
 ```
 
-Copy the working production values for `DATABASE_URL`, `TELEGRAM_USER_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`, and `AUTH_SESSION_SECRET`. Set these entries:
+For `DATABASE_URL`, use the limited `tracking_dashboard` database account from `scripts/limited-db-accounts.sql`, not `postgres`. Copy the working production values for `TELEGRAM_USER_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`, and `AUTH_SESSION_SECRET`. Set these entries:
 
 ```dotenv
 PORT=3001
@@ -46,34 +47,17 @@ Register that exact redirect URI on the Google OAuth web client. Save in Nano wi
 
 ## 2. Build and start the systemd service
 
+The dashboard is built and run by the user `dashboard`, never by root. The paths below assume Node.js from the snap package; change `PATH` here and `ExecStart` in the unit if yours is elsewhere.
+
 ```bash
-cd /root/personal-dashboard/release
-npm ci && npm run build
+cd /opt/personal-dashboard/release
+runuser -u dashboard -- env HOME=/home/dashboard PATH=/snap/node/current/bin:/usr/bin:/bin sh -c 'npm ci && npm run build'
 ```
 
-After the build succeeds, create the following unit on a fresh installation. If the service already exists, inspect it with `systemctl cat personal-dashboard` before making changes. If a manual `npm start` is running in another terminal, press **Ctrl+C** there to free port 3001.
+After the build succeeds, install the unit from the repository. If the service already exists, inspect it with `systemctl cat personal-dashboard` before making changes.
 
 ```bash
-tee /etc/systemd/system/personal-dashboard.service >/dev/null <<EOF
-[Unit]
-Description=Personal Dashboard
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/root/personal-dashboard/release
-Environment="PATH=$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin"
-Environment=NODE_ENV=production
-Environment=PORT=3001
-ExecStart="$(command -v npm)" start
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
+install -m 644 scripts/personal-dashboard.service /etc/systemd/system/personal-dashboard.service
 systemctl daemon-reload
 systemctl enable --now personal-dashboard
 curl --retry 10 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:3001/api/health
@@ -132,12 +116,12 @@ When the second command shows `203.0.113.10`, open the dashboard, sign in with G
 GitHub Actions connects over SSH and requests a commit by its SHA. The server’s SSH configuration calls a script installed at a fixed path. Run the following in **PuTTY** to install the version from GitHub. Repeat this step after intentional updates to `scripts/deploy-server.sh`.
 
 ```bash
-cd /root/personal-dashboard/release && (
+cd /opt/personal-dashboard/release && (
   set -e
-  GIT_TERMINAL_PROMPT=0 git fetch origin main
+  runuser -u dashboard -- env GIT_TERMINAL_PROMPT=0 git fetch origin main
   script=$(mktemp)
   trap 'rm -f "$script"' EXIT
-  git show FETCH_HEAD:scripts/deploy-server.sh > "$script"
+  runuser -u dashboard -- git show FETCH_HEAD:scripts/deploy-server.sh > "$script"
   sed -i 's/\r$//' "$script"
   bash -n "$script"
   install -m 700 "$script" /usr/local/sbin/deploy-personal-dashboard
@@ -166,7 +150,7 @@ Create these two repository secrets under **Settings → Secrets and variables �
 | `DASHBOARD_DEPLOY_KEY` | `cat /root/.ssh/dashboard-github-actions` |
 | `DASHBOARD_KNOWN_HOSTS` | `awk '{print "203.0.113.10", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub` |
 
-Include both boundary lines of the private key. This installation builds and runs code as root, so restrict write access to the deployment branch to trusted maintainers.
+Include both boundary lines of the private key. Whoever can push to the deployment branch controls the code that reads and changes your data, so restrict write access to the deployment branch to trusted maintainers.
 
 ## 7. Run and verify a deployment
 
@@ -177,7 +161,7 @@ Include both boundary lines of the private key. This installation builds and run
 
 ```bash
 systemctl is-active personal-dashboard
-git -C /root/personal-dashboard/release rev-parse HEAD
+runuser -u dashboard -- git -C /opt/personal-dashboard/release rev-parse HEAD
 curl -fsS --resolve dashboard.example.com:443:203.0.113.10 https://dashboard.example.com/api/health
 ```
 
@@ -220,7 +204,7 @@ Look for sustained HTTP 200 and a stable restart count after startup. If the cou
 | Symptom | What to check |
 | --- | --- |
 | Missing `/usr/local/sbin/deploy-personal-dashboard` | Repeat step 5, then retry the failed job. |
-| `Checkout has local edits.` | Run `git -C /root/personal-dashboard/release status --short`. Review and preserve tracked edits before retrying. |
+| `Checkout has local edits.` | Run `runuser -u dashboard -- git -C /opt/personal-dashboard/release status --short`. Review and preserve tracked edits before retrying. |
 | App fails to start | Run `journalctl -u personal-dashboard -n 40 --no-pager` and check the first startup error. |
 | Local health works but HTTPS fails | Run `journalctl -u caddy -n 40 --no-pager`, check DNS, and verify inbound ports 80 and 443. |
 | Direct HTTPS works but normal DNS still reaches Render | Keep the A record in place and repeat the normal DNS test after cached answers expire. |

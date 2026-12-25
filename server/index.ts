@@ -5,9 +5,9 @@ import { join, resolve } from 'path';
 config({ path: resolve(__dirname, '../.env') });
 
 import cookieParser from 'cookie-parser';
-import cors from 'cors';
 import express from 'express';
 import { requireAuth, requireDataAccess } from './auth';
+import { refuseOtherSites, securityHeaders } from './requestGuards';
 import authRouter from './routes/auth';
 import profileRouter from './routes/profile';
 import expensesRouter from './routes/expenses';
@@ -30,12 +30,9 @@ import { findOwnerUser } from './users';
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
 
-app.use(
-    cors({
-        origin: true,
-        credentials: true,
-    })
-);
+app.disable('x-powered-by');
+app.use(securityHeaders);
+app.use('/api', refuseOtherSites);
 app.use(express.json());
 app.use(cookieParser());
 
@@ -80,7 +77,8 @@ if (existsSync(clientDist)) {
 findOwnerUser()
     .then((owner) => {
         if (!owner) console.warn('No account is linked to TELEGRAM_USER_ID, so the bot does not know its owner. The Dashboard works without it.');
-        const server = app.listen(PORT, () => {
+        // BIND_HOST=127.0.0.1 on the server: only the web server in front of it can connect. Unset = every address.
+        const server = app.listen({ port: PORT, host: process.env.BIND_HOST || undefined }, () => {
             console.log(`Dashboard API running at http://localhost:${PORT}`);
             startScheduler();
         });

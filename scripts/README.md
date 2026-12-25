@@ -9,3 +9,4 @@ Kept here because only the Dashboard uses the tables: `migrate-scheduler-setting
 Personal data also stays in this folder:
 
 - `seed-car-service-visits.sql`: optional seed of past car service visits for the Car tab. Run it once, after `AI Agent/scripts/migrate-data-ownership.sql`, and first name the account it is for (see the top of the file). A re-run skips visits that already exist.
+- `limited-db-accounts.sql`: database accounts for the Dashboard and the bot that cannot drop or empty tables. Run it as `postgres`; migrations and backups keep using `postgres`.
