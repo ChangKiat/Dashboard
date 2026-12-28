@@ -193,7 +193,9 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
     const matchedKeys = new Set(s.lines.filter((line) => line.state === 'matched').map((line) => line.key));
     const pairedKeys = new Set(s.lines.filter((line) => line.state === 'amount').map((line) => line.key));
     const isDone = (entry: StatementEntry) => matchedKeys.has(entry.key) || (ticks[entry.key] ?? entry.checked);
-    const doneCount = s.entries.filter(isDone).length;
+    const done = s.entries.filter(isDone);
+    const doneCount = done.length;
+    const doneTotal = roundMoney(done.reduce((sum, entry) => sum + entry.amount, 0));
     const hasLines = s.lines.length > 0;
     const unmatched = hasLines ? s.entries.filter((entry) => !isDone(entry) && !pairedKeys.has(entry.key)) : [];
     const lineFixes = s.lines.filter(needsLook).length;
@@ -260,6 +262,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                 <div>
                     <dt>{isOpen ? 'Logged so far' : 'You logged'}</dt>
                     <dd>{formatMYR(s.amount)}</dd>
+                    {!isOpen && doneCount > 0 && <dd className="stmt-ticked">{formatMYR(doneTotal)} ticked</dd>}
                 </div>
                 <div>
                     <dt>Bank’s total</dt>

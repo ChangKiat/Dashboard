@@ -120,6 +120,12 @@
   overflow-wrap: anywhere;
 }
 
+.stmt-figures .stmt-ticked {
+  color: var(--ok);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .stmt-figures .stmt-none {
   color: var(--text-muted);
   font-size: 1rem;
