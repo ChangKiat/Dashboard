@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { boolean, integer, jsonb, numeric, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { resolvePaymentMethod } from '../agent/config/paymentMethods';
 import { requireDb } from '../agent/db/client';
@@ -467,7 +467,10 @@ export async function markEntry(accountId: number, key: string, fields: { checke
 
 const cardsBeingPaid = new Set<number>();
 
-/** Records a payment into the card, and puts it on `period` when its date alone would not. */
+/**
+ * Records a payment into the card, and puts it on `period` when its date alone would not.
+ * The ticks on that statement are cleared, also when only a part was paid.
+ */
 export async function payStatement(
     accountId: number,
     payment: { period: string; date: string; amount: number; from: string }
@@ -489,6 +492,7 @@ export async function payStatement(
         if (card.placed.some((e) => isPayment(e) && e.date === payment.date && e.amount === payment.amount)) {
             throw new StatementError('A payment of this amount on this date is already recorded');
         }
+        const ticked = card.placed.filter((e) => e.period === payment.period && e.checked).map((e) => e.key);
         await requireDb().transaction(async (tx) => {
             const id = await appendIncome(
                 payment.date,
@@ -507,6 +511,18 @@ export async function payStatement(
                 await tx
                     .insert(cardStatementEntries)
                     .values({ accountId, entryKey: `income:${id}`, userId: currentUserId(), period: payment.period });
+            }
+            if (ticked.length > 0) {
+                await tx
+                    .update(cardStatementEntries)
+                    .set({ checked: false })
+                    .where(
+                        and(
+                            ownedBy(cardStatementEntries),
+                            eq(cardStatementEntries.accountId, accountId),
+                            inArray(cardStatementEntries.entryKey, ticked)
+                        )
+                    );
             }
         });
     } finally {

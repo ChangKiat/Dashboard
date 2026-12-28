@@ -344,7 +344,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                     usualAccount={view.usualAccount ?? ''}
                     onPaid={(next) => {
                         show(next);
-                        setMessage('Payment recorded');
+                        setMessage(s.entries.some((entry) => entry.checked) ? 'Payment recorded, ticks cleared' : 'Payment recorded');
                         onChanged();
                     }}
                     onCancel={() => setForm(null)}
