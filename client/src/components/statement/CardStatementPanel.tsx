@@ -189,6 +189,8 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
     }
 
     const isOpen = s.status === 'open';
+    /** Paid by the user, not only nothing to pay: what is ticked stays ticked. */
+    const isPaid = s.status === 'paid' && s.paid > 0;
     const locked = busy || loading;
     const matchedKeys = new Set(s.lines.filter((line) => line.state === 'matched').map((line) => line.key));
     const pairedKeys = new Set(s.lines.filter((line) => line.state === 'amount').map((line) => line.key));
@@ -472,7 +474,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                             once.
                         </p>
                     )}
-                    <ul className={`stmt-rows${s.status === 'paid' ? ' stmt-rows--paid' : ''}`}>
+                    <ul className="stmt-rows">
                         {s.entries.map((entry) => {
                             const matched = matchedKeys.has(entry.key);
                             const text = (
@@ -499,7 +501,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                                             <input
                                                 type="checkbox"
                                                 checked={isDone(entry)}
-                                                disabled={matched}
+                                                disabled={matched || (isPaid && isDone(entry))}
                                                 onChange={(e) => actions.onCheck(entry.key, e.target.checked)}
                                             />
                                             {text}

@@ -347,9 +347,9 @@ label.stmt-tick,
   accent-color: var(--ok);
 }
 
-/* Paid, so nothing is left to do here. The ticks can still be changed. */
-.stmt-rows--paid .stmt-tick input {
-  accent-color: var(--text-muted);
+/* Locked: on the bank's list, or ticked and paid. The browser shows these in grey. */
+.stmt-tick:has(input:disabled) {
+  cursor: default;
 }
 
 .stmt-row-text {
