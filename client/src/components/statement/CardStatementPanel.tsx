@@ -472,7 +472,7 @@ export default function CardStatementPanel({ account, initialPeriod, onChanged }
                             once.
                         </p>
                     )}
-                    <ul className="stmt-rows">
+                    <ul className={`stmt-rows${s.status === 'paid' ? ' stmt-rows--paid' : ''}`}>
                         {s.entries.map((entry) => {
                             const matched = matchedKeys.has(entry.key);
                             const text = (

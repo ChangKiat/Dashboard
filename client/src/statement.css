@@ -347,6 +347,11 @@ label.stmt-tick,
   accent-color: var(--ok);
 }
 
+/* Paid, so nothing is left to do here. The ticks can still be changed. */
+.stmt-rows--paid .stmt-tick input {
+  accent-color: var(--text-muted);
+}
+
 .stmt-row-text {
   display: grid;
   flex: 1;
