@@ -53,7 +53,7 @@ export function reportHtml(report: Report) {
     .track, .bar { border-radius: 5px; } .bar-label b { color: #344978; }
     footer { margin-top: 16px; border-top: 3px solid #76bdc5; padding: 12px; background: #eff7f9; border-radius: 0 0 8px 8px; color: #52677b; }
     @media print { body { padding: 0; max-width: none; } .controls { display: none; } * { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
-    </style></head><body><div class="controls"><button id="print-report">Save as PDF / Print</button><p>Select “Save as PDF” in the print destination. Close this tab when finished.</p></div><header><small>PERSONAL DASHBOARD / REPORT</small><h1>${escapeHtml(report.title)}</h1><div>${escapeHtml(report.subtitle)}</div></header>${report.body}<footer>Generated ${escapeHtml(new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }))} (Asia/Kuala_Lumpur)</footer></body></html>`;
+    </style></head><body><div class="controls"><button id="print-report">Save as PDF / Print</button><p>Select “Save as PDF” in the print destination. Close this tab when finished.</p></div><header><small>KIRA / REPORT</small><h1>${escapeHtml(report.title)}</h1><div>${escapeHtml(report.subtitle)}</div></header>${report.body}<footer>Generated ${escapeHtml(new Date().toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }))} (Asia/Kuala_Lumpur)</footer></body></html>`;
 }
 
 export function comboChart(title: string, points: { label: string; actual: number; target: number }[], actualLabel = 'Expenses', targetLabel = 'Budget') {

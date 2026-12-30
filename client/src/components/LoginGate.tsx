@@ -28,7 +28,8 @@ export default function LoginGate() {
     return (
         <div className="app login-gate">
             <div className="login-card">
-                <h1>Personal Dashboard</h1>
+                <img className="login-logo" src="/kira.svg" alt="" width={64} height={64} />
+                <h1>Kira</h1>
                 <p className="subtitle">Sign in or sign up with your Google account</p>
                 {error && <div className="banner warning login-error">{error}</div>}
                 <a className="btn-primary login-google" href="/api/auth/google">

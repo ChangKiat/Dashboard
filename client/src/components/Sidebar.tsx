@@ -22,7 +22,10 @@ export default function Sidebar({ active, addButton }: Props) {
     const current = sectionOf(active).id;
     return (
         <aside className="nav">
-            <span className="nav-brand">My dashboard</span>
+            <span className="nav-brand">
+                <img src="/kira.svg" alt="" width={34} height={34} />
+                Kira
+            </span>
             <div className="nav-add">{addButton}</div>
             <nav className="nav-items" aria-label="Main menu">
                 {SECTIONS.map((section) => (
